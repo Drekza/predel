@@ -10,6 +10,7 @@ export { HistoryPage } from './HistoryPage'
 
 // Составные части экрана — на случай, если понадобятся соседним фичам.
 export { ExerciseBlock } from './ExerciseBlock'
+export { SessionExportSheet } from './SessionExportSheet'
 export { SetRow } from './SetRow'
 export { SetInputBar } from './SetInputBar'
 export { RestTimer } from './RestTimer'
@@ -61,3 +62,6 @@ export {
 } from './prefill'
 
 export type { PrefillInput, SessionProgress, ExerciseBreakdown, SetLike } from './prefill'
+
+export { buildSessionText, sessionExportFilename } from './exportText'
+export type { SessionExportInput } from './exportText'

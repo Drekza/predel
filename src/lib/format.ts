@@ -308,6 +308,13 @@ export function formatTime(value: string | number | Date | null | undefined): st
   return date ? timeFmt.format(date) : EM_DASH
 }
 
+/** «15 августа 2026 г., 18:30» — год всегда. Для текста, который уходит из приложения. */
+export function formatDateTimeFull(value: string | number | Date | null | undefined): string {
+  const date = toDate(value)
+  if (!date) return EM_DASH
+  return `${dateWithYearFmt.format(date)}, ${timeFmt.format(date)}`
+}
+
 /** «15 августа, 18:30» */
 export function formatDateTime(
   value: string | number | Date | null | undefined,

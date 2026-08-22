@@ -108,6 +108,7 @@ src/
     errors.ts                  ошибки Postgres/Auth -> русские сообщения
     format.ts                  числа, вес, время, даты по-русски
     cn.ts uuid.ts              мелкие хелперы (склейка классов, uuid)
+    clipboard.ts download.ts   вынос текста наружу: буфер обмена и файл
     offline/queue.ts           очередь мутаций в localStorage
     offline/executors.ts       единственное место отправки операций в Supabase
     offline/types.ts           форма операций очереди
@@ -120,7 +121,8 @@ src/
     exercises/  ExercisePicker, ExerciseCard, CustomExerciseForm, фильтры
     programs/   ProgramsPage, ProgramEditorPage, ProgramDayEditor, reorder
     session/    HomePage, SessionPage, SessionSummaryPage, HistoryPage,
-                ExerciseBlock, SetRow, SetInputBar, RestTimer, prefill
+                ExerciseBlock, SetRow, SetInputBar, RestTimer, prefill,
+                SessionExportSheet, exportText (тренировка текстом)
 supabase/
   migrations/   10 файлов, применяются по возрастанию имени
   seed/         0001 карта мышц + game_config, 0002 упражнения (генерируется)

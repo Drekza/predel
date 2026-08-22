@@ -1,6 +1,6 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
-import { Check } from 'lucide-react'
+import { Check, FileText } from 'lucide-react'
 
 import { cn } from '@/lib/cn'
 import {
@@ -15,7 +15,9 @@ import type { ExerciseKind } from '@/types/domain'
 import { Button, Card, CardBody, EmptyState, Skeleton } from '@/components/ui'
 
 import { useSessionBoard } from './api'
+import { buildSessionText, sessionExportFilename } from './exportText'
 import { computeBreakdown } from './prefill'
+import { SessionExportSheet } from './SessionExportSheet'
 
 /**
  * Итоги тренировки.
@@ -32,6 +34,7 @@ export function SessionSummaryPage() {
   const { sessionId } = useParams<{ sessionId: string }>()
   const navigate = useNavigate()
   const board = useSessionBoard(sessionId)
+  const [exportOpen, setExportOpen] = useState(false)
 
   const nameIndex = useMemo(() => {
     const map = new Map<string, { name: string; kind: ExerciseKind }>()
@@ -49,6 +52,20 @@ export function SessionSummaryPage() {
         board.views.map((view) => view.exercise.id),
       ),
     [board.sets, board.views, nameIndex],
+  )
+
+  // Текст собираем из того же разбора, что и экран: расхождению взяться неоткуда.
+  const exportText = useMemo(
+    () =>
+      board.session
+        ? buildSessionText({
+            session: board.session,
+            dayName: board.day?.name ?? null,
+            totals: board.totals,
+            breakdown,
+          })
+        : '',
+    [board.session, board.day, board.totals, breakdown],
   )
 
   if (!sessionId) return <Navigate to="/" replace />
@@ -163,9 +180,25 @@ export function SessionSummaryPage() {
         </p>
       ) : null}
 
-      <Button size="lg" fullWidth onClick={() => navigate('/')}>
-        На главную
-      </Button>
+      {/* Экспорт — рядом с итогами, а не в меню: тренировку пересылают сразу
+          после того, как посмотрели на её числа. */}
+      <div className="flex flex-col gap-2">
+        <Button variant="outline" fullWidth onClick={() => setExportOpen(true)}>
+          <FileText size={16} aria-hidden />
+          Экспорт текстом
+        </Button>
+
+        <Button size="lg" fullWidth onClick={() => navigate('/')}>
+          На главную
+        </Button>
+      </div>
+
+      <SessionExportSheet
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        text={exportText}
+        filename={sessionExportFilename(board.session.started_at)}
+      />
     </div>
   )
 }
