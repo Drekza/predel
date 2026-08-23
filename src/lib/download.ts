@@ -4,10 +4,14 @@
  * Ни сервера, ни библиотеки: Blob и ссылка с download. Кодировку задаём явно —
  * без charset=utf-8 кириллица открывается кракозябрами в части редакторов.
  */
-export function downloadTextFile(filename: string, text: string): boolean {
+export function downloadTextFile(
+  filename: string,
+  text: string,
+  mime = 'text/plain;charset=utf-8',
+): boolean {
   if (typeof document === 'undefined' || typeof URL.createObjectURL !== 'function') return false
 
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+  const url = URL.createObjectURL(new Blob([text], { type: mime }))
   const link = document.createElement('a')
   link.href = url
   link.download = filename

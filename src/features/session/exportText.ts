@@ -42,7 +42,7 @@ export type SessionExportInput = {
  * поля ввода и в файлы, где U+00A0 в лучшем случае лишний, а в худшем —
  * ломает поиск по тексту.
  */
-function plain(value: string): string {
+export function plain(value: string): string {
   return value.replace(/[\u00a0\u202f]/g, ' ')
 }
 

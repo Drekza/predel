@@ -73,3 +73,14 @@ export {
 
 export { buildSessionText, sessionExportFilename } from './exportText'
 export type { SessionExportInput } from './exportText'
+
+export { HistoryExportSheet } from './HistoryExportSheet'
+export {
+  buildHistoryTableText,
+  buildHistoryCsv,
+  historyExportFilename,
+  formatPeriod,
+} from './historyExport'
+export type { HistoryExportInput } from './historyExport'
+export { useHistoryExport } from './api'
+export type { HistoryExportRange } from './api'

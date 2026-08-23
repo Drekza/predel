@@ -27,6 +27,7 @@ import {
   type UseMutationResult,
 } from '@tanstack/react-query'
 
+import { parseDateKey } from '@/lib/format'
 import { qk } from '@/lib/keys'
 import { supabase } from '@/lib/supabase'
 import { newUuid } from '@/lib/uuid'
@@ -745,6 +746,103 @@ export function useSessionsHistory() {
         rows,
         nextOffset: sessions.length < HISTORY_PAGE_SIZE ? null : offset + HISTORY_PAGE_SIZE,
       }
+    },
+  })
+}
+
+// --- Экспорт истории за период --------------------------------------------
+
+/** Страница выборки: PostgREST всё равно не отдаст больше ~1000 строк за раз. */
+const EXPORT_PAGE_SIZE = 500
+/**
+ * Сколько сессий за раз спрашивать про подходы. Десять сессий — это сотни
+ * строк максимум, потолок ответа PostgREST не задевается даже у марафонцев.
+ */
+const EXPORT_SET_CHUNK = 10
+
+export type HistoryExportRange = {
+  /** Границы периода датами «2026-07-01» (локальными); null — без границы. */
+  fromKey: string | null
+  toKey: string | null
+}
+
+/**
+ * Вся история за период одним списком — для экспорта таблицей.
+ *
+ * В отличие от useSessionsHistory здесь нет страниц: экспортируют период
+ * целиком, поэтому сессии выбираются циклом до конца, а подходы — кусками
+ * по нескольку сессий. Порядок хронологический: таблица читается как журнал.
+ */
+export function useHistoryExport(range: HistoryExportRange, enabled: boolean) {
+  return useQuery({
+    queryKey: [...qk.sessions(), 'history-export', range.fromKey ?? '', range.toKey ?? ''],
+    enabled,
+    staleTime: 60_000,
+    queryFn: async (): Promise<HistoryRow[]> => {
+      const from = parseDateKey(range.fromKey)
+      const to = parseDateKey(range.toKey)
+      // Верхняя граница включительно: «по 24.08» значит весь день 24-го.
+      const toExclusive = to
+        ? new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1)
+        : null
+
+      const sessions: Session[] = []
+      for (let offset = 0; ; offset += EXPORT_PAGE_SIZE) {
+        let request = supabase
+          .from('sessions')
+          .select('*')
+          .in('state', ['finished', 'abandoned'])
+          .order('started_at', { ascending: true })
+          .range(offset, offset + EXPORT_PAGE_SIZE - 1)
+        if (from) request = request.gte('started_at', from.toISOString())
+        if (toExclusive) request = request.lt('started_at', toExclusive.toISOString())
+
+        const page = (unwrap(await request) ?? []) as Session[]
+        sessions.push(...page)
+        if (page.length < EXPORT_PAGE_SIZE) break
+      }
+
+      if (sessions.length === 0) return []
+
+      const dayIds = [
+        ...new Set(
+          sessions.flatMap((session) => (session.program_day_id ? [session.program_day_id] : [])),
+        ),
+      ]
+      const days =
+        dayIds.length > 0
+          ? ((unwrap(await supabase.from('program_days').select('id, name').in('id', dayIds)) ??
+              []) as Array<Pick<ProgramDay, 'id' | 'name'>>)
+          : []
+      const dayNames = new Map(days.map((day) => [day.id, day.name]))
+
+      const setsBySession = new Map<string, Array<SetLike & { exercise_id: string }>>()
+      for (let i = 0; i < sessions.length; i += EXPORT_SET_CHUNK) {
+        const ids = sessions.slice(i, i + EXPORT_SET_CHUNK).map((session) => session.id)
+        const chunk = (unwrap(
+          await supabase
+            .from('sets')
+            .select('session_id, exercise_id, kind, weight_kg, reps, duration_sec, distance_m')
+            .in('session_id', ids),
+        ) ?? []) as Array<SetLike & { session_id: string; exercise_id: string }>
+
+        for (const set of chunk) {
+          const list = setsBySession.get(set.session_id)
+          if (list) list.push(set)
+          else setsBySession.set(set.session_id, [set])
+        }
+      }
+
+      return sessions.map((session) => ({
+        session,
+        dayName: session.program_day_id
+          ? (dayNames.get(session.program_day_id) ?? null)
+          : null,
+        totals: computeSessionTotals(setsBySession.get(session.id) ?? [], {
+          startedAt: session.started_at,
+          finishedAt: session.finished_at,
+        }),
+      }))
     },
   })
 }
