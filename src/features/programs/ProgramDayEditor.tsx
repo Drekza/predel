@@ -49,6 +49,9 @@ export function ProgramDayEditor({
   const [nameDraft, setNameDraft] = useState<string | null>(null)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
+  // Строки приходят свёрнутыми; только что добавленная — раскрытой,
+  // чтобы цели задавали не отходя. Id известен до ответа сервера.
+  const [lastAddedId, setLastAddedId] = useState<string | null>(null)
 
   const name = nameDraft ?? day.name
 
@@ -60,7 +63,9 @@ export function ProgramDayEditor({
 
   // Шторку закрывает сам ExercisePicker, здесь остаётся только добавление.
   const handlePickExercise = (exercise: Exercise) => {
-    addItem.mutate({ id: newId(), dayId: day.id, exercise })
+    const id = newId()
+    setLastAddedId(id)
+    addItem.mutate({ id, dayId: day.id, exercise })
   }
 
   const handleItemPatch = (itemId: string, patch: ProgramItemUpdate) => {
@@ -163,6 +168,7 @@ export function ProgramDayEditor({
                   key={item.id}
                   item={item}
                   index={itemIndex}
+                  defaultOpen={item.id === lastAddedId}
                   canMoveUp={itemIndex > 0}
                   canMoveDown={itemIndex < day.items.length - 1}
                   onMove={(direction) => handleItemMove(item.id, direction)}

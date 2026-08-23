@@ -4,7 +4,7 @@ import { Check, ChevronDown, ChevronUp, Timer, Trash2 } from 'lucide-react'
 import { Button, DurationStepper, NumberStepper, RirStepper } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { equipmentLabelRu } from '@/lib/constants'
-import { formatCardio, formatStrengthSet } from '@/lib/format'
+import { EM_DASH, formatCardio, formatRepRange, formatStrengthSet } from '@/lib/format'
 import type { ProgramItemUpdate, ProgramItemWithExercise } from '@/types/domain'
 
 import { MIN_TARGET_DURATION_SEC } from './api'
@@ -22,6 +22,8 @@ type ProgramItemRowProps = {
   index: number
   canMoveUp: boolean
   canMoveDown: boolean
+  /** Только что добавленное упражнение раскрыто сразу: цели задают не отходя. */
+  defaultOpen?: boolean
   onMove: (direction: Direction) => void
   onDelete: () => void
   onPatch: (patch: ProgramItemUpdate) => void
@@ -113,11 +115,19 @@ export function ProgramItemRow({
   index,
   canMoveUp,
   canMoveDown,
+  defaultOpen = false,
   onMove,
   onDelete,
   onPatch,
 }: ProgramItemRowProps) {
   const isCardio = item.exercise.kind === 'cardio'
+
+  /**
+   * Строка свёрнута до шильда с целью: день из шести упражнений виден целиком.
+   * Редактор раскрывается тапом по строке; только что добавленное упражнение
+   * приходит раскрытым — цели задают не отходя.
+   */
+  const [open, setOpen] = useState(defaultOpen)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
   /**
@@ -160,6 +170,11 @@ export function ProgramItemRow({
     })
   }
 
+  const toggle = () => {
+    if (open) setConfirmingDelete(false)
+    setOpen(!open)
+  }
+
   const memory = isCardio
     ? item.last_duration_sec === null && item.last_distance_m === null
       ? null
@@ -168,151 +183,203 @@ export function ProgramItemRow({
       ? null
       : formatStrengthSet(item.last_weight_kg, item.last_reps)
 
+  // Сводка считается по черновику: свёрнутая строка не расходится с редактором,
+  // а полоса «не сохранено» ниже честно говорит, что в базе пока другое.
+  const cardioTarget = formatCardio(draft.durationSec, draft.distanceM)
+  const scheme = isCardio
+    ? (draft.targetSets ?? 1) > 1
+      ? `${draft.targetSets} × ${cardioTarget}`
+      : cardioTarget
+    : `${draft.targetSets ?? EM_DASH} × ${formatRepRange(draft.repMin, draft.repMax)}`
+
   return (
     <li className="rounded-sm border border-edge bg-panel-2/60">
-      {/* Название занимает строку целиком: три клавиши по 44px рядом с ним
-          оставляли на телефоне сорок пикселей и резали его многоточием. */}
-      <div className="flex flex-col gap-1 px-3 pt-3">
-        <div className="flex items-baseline gap-2">
-          <span className="num shrink-0 text-xs text-ink-muted">
-            {String(index + 1).padStart(2, '0')}
-          </span>
-          <p className="min-w-0 flex-1 text-sm leading-snug text-ink">{item.exercise.name_ru}</p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <p className="mark flex min-w-0 flex-1 items-center gap-1.5 text-ink-muted">
-            {isCardio ? <Timer size={12} aria-hidden /> : null}
-            <span className="truncate">
-              {isCardio ? 'кардио' : equipmentLabelRu(item.exercise.equipment)}
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={toggle}
+        className={cn(
+          'tap flex w-full items-start gap-2 rounded-sm px-3 py-2.5 text-left',
+          'transition-colors duration-100 ease-station hover:bg-panel-2',
+        )}
+      >
+        <span className="num shrink-0 text-xs leading-snug text-ink-muted">
+          {String(index + 1).padStart(2, '0')}
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="text-sm leading-snug text-ink">{item.exercise.name_ru}</span>
+          <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span
+              className={cn(
+                'num text-xs',
+                isCardio && cardioTarget === EM_DASH ? 'text-ink-muted' : 'text-ink',
+              )}
+            >
+              {scheme}
             </span>
-          </p>
+            {isCardio ? (
+              <span className="mark text-ink-muted">кардио</span>
+            ) : draft.targetRir !== null ? (
+              <span className="mark text-ink-muted">запас {draft.targetRir}</span>
+            ) : null}
+          </span>
+        </span>
+        <ChevronDown
+          size={16}
+          aria-hidden
+          className={cn(
+            'mt-0.5 shrink-0 text-ink-muted transition-transform duration-100 ease-station',
+            open && 'rotate-180',
+          )}
+        />
+      </button>
 
-          <div className="flex shrink-0 items-center gap-1">
-            <IconButton
-              label="переместить выше"
-              disabled={!canMoveUp}
-              onClick={() => onMove('up')}
-            >
-              <ChevronUp size={18} aria-hidden />
-            </IconButton>
-            <IconButton
-              label="переместить ниже"
-              disabled={!canMoveDown}
-              onClick={() => onMove('down')}
-            >
-              <ChevronDown size={18} aria-hidden />
-            </IconButton>
-            <IconButton
-              label="убрать упражнение"
-              danger
-              onClick={() => setConfirmingDelete((prev) => !prev)}
-            >
-              <Trash2 size={16} aria-hidden />
-            </IconButton>
+      {open ? (
+        <div className="border-t border-edge/60">
+          {/* Оснащение и порядок живут в раскрытой строке: в свёрнутом списке
+              три клавиши по 44px съедали бы место у названия. */}
+          <div className="flex items-center gap-2 py-1.5 pr-2 pl-3">
+            <p className="mark flex min-w-0 flex-1 items-center gap-1.5 text-ink-muted">
+              {isCardio ? <Timer size={12} aria-hidden /> : null}
+              <span className="truncate">
+                {isCardio ? 'кардио' : equipmentLabelRu(item.exercise.equipment)}
+              </span>
+            </p>
+            <div className="flex shrink-0 items-center gap-1">
+              <IconButton
+                label="переместить выше"
+                disabled={!canMoveUp}
+                onClick={() => onMove('up')}
+              >
+                <ChevronUp size={18} aria-hidden />
+              </IconButton>
+              <IconButton
+                label="переместить ниже"
+                disabled={!canMoveDown}
+                onClick={() => onMove('down')}
+              >
+                <ChevronDown size={18} aria-hidden />
+              </IconButton>
+              <IconButton
+                label="убрать упражнение"
+                danger
+                onClick={() => setConfirmingDelete((prev) => !prev)}
+              >
+                <Trash2 size={16} aria-hidden />
+              </IconButton>
+            </div>
           </div>
-        </div>
-      </div>
 
-      {confirmingDelete ? (
-        // Подтверждение инлайновое: модалок в приложении нет.
-        <div className="mt-2.5 flex items-center gap-2 border-t border-stamp/60 bg-stamp/10 px-3 py-2.5">
-          <span className="flex-1 text-sm text-ink">Убрать упражнение из дня?</span>
-          <Button size="sm" variant="danger" onClick={onDelete}>
-            Убрать
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setConfirmingDelete(false)}>
-            Отмена
-          </Button>
+          {confirmingDelete ? (
+            // Подтверждение инлайновое: модалок в приложении нет.
+            <div className="mb-1 flex items-center gap-2 border-y border-stamp/60 bg-stamp/10 px-3 py-2.5">
+              <span className="flex-1 text-sm text-ink">Убрать упражнение из дня?</span>
+              <Button size="sm" variant="danger" onClick={onDelete}>
+                Убрать
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setConfirmingDelete(false)}>
+                Отмена
+              </Button>
+            </div>
+          ) : null}
+
+          <div className="grid gap-3 px-3 pt-1 pb-3">
+            <Control label="Подходы">
+              <NumberStepper
+                value={draft.targetSets}
+                onChange={(value) => patchDraft({ targetSets: value })}
+                step={1}
+                min={SETS_MIN}
+                max={SETS_MAX}
+                precision={0}
+                aria-label="целевые подходы"
+              />
+            </Control>
+
+            {isCardio ? (
+              <>
+                <Control label="Время">
+                  <DurationStepper
+                    valueSec={draft.durationSec}
+                    onChange={(value) => patchDraft({ durationSec: value })}
+                    stepSec={30}
+                    aria-label="целевое время"
+                  />
+                </Control>
+                <Control label="Дистанция, км" hint="необязательно">
+                  <NumberStepper
+                    value={draft.distanceM === null ? null : draft.distanceM / 1000}
+                    onChange={(value) =>
+                      patchDraft({ distanceM: value === null ? null : Math.round(value * 1000) })
+                    }
+                    step={0.1}
+                    min={0}
+                    max={MAX_DISTANCE_M / 1000}
+                    precision={1}
+                    unit="км"
+                    aria-label="целевая дистанция"
+                  />
+                </Control>
+              </>
+            ) : (
+              <>
+                <Control label="Повторы" hint="от – до">
+                  {/* Пара в одну строку: клавиши sm, иначе на 375px показание
+                      не влезает в пластину. */}
+                  <div className="flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1">
+                      <NumberStepper
+                        value={draft.repMin}
+                        onChange={setRepMin}
+                        step={1}
+                        min={REPS_MIN}
+                        max={REPS_MAX}
+                        precision={0}
+                        size="sm"
+                        aria-label="повторов от"
+                      />
+                    </div>
+                    <span aria-hidden className="num text-sm text-ink-muted">
+                      –
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <NumberStepper
+                        value={draft.repMax}
+                        onChange={setRepMax}
+                        step={1}
+                        min={REPS_MIN}
+                        max={REPS_MAX}
+                        precision={0}
+                        size="sm"
+                        aria-label="повторов до"
+                      />
+                    </div>
+                  </div>
+                </Control>
+                <Control label="Целевой запас">
+                  <RirStepper
+                    value={draft.targetRir}
+                    onChange={(value) => patchDraft({ targetRir: value })}
+                  />
+                </Control>
+              </>
+            )}
+
+            <p className="text-xs text-ink-muted">
+              {memory ? (
+                <>
+                  в прошлый раз: <span className="num text-ink">{memory}</span>
+                </>
+              ) : (
+                'ещё не выполнялось'
+              )}
+            </p>
+          </div>
         </div>
       ) : null}
 
-      <div className="grid gap-3 px-3 pt-3 pb-3">
-        <Control label="Подходы">
-          <NumberStepper
-            value={draft.targetSets}
-            onChange={(value) => patchDraft({ targetSets: value })}
-            step={1}
-            min={SETS_MIN}
-            max={SETS_MAX}
-            precision={0}
-            aria-label="целевые подходы"
-          />
-        </Control>
-
-        {isCardio ? (
-          <>
-            <Control label="Время">
-              <DurationStepper
-                valueSec={draft.durationSec}
-                onChange={(value) => patchDraft({ durationSec: value })}
-                stepSec={30}
-                aria-label="целевое время"
-              />
-            </Control>
-            <Control label="Дистанция, км" hint="необязательно">
-              <NumberStepper
-                value={draft.distanceM === null ? null : draft.distanceM / 1000}
-                onChange={(value) =>
-                  patchDraft({ distanceM: value === null ? null : Math.round(value * 1000) })
-                }
-                step={0.1}
-                min={0}
-                max={MAX_DISTANCE_M / 1000}
-                precision={1}
-                unit="км"
-                aria-label="целевая дистанция"
-              />
-            </Control>
-          </>
-        ) : (
-          <>
-            <div className="grid grid-cols-2 gap-3">
-              <Control label="Повторов от">
-                <NumberStepper
-                  value={draft.repMin}
-                  onChange={setRepMin}
-                  step={1}
-                  min={REPS_MIN}
-                  max={REPS_MAX}
-                  precision={0}
-                  aria-label="повторов от"
-                />
-              </Control>
-              <Control label="До">
-                <NumberStepper
-                  value={draft.repMax}
-                  onChange={setRepMax}
-                  step={1}
-                  min={REPS_MIN}
-                  max={REPS_MAX}
-                  precision={0}
-                  aria-label="повторов до"
-                />
-              </Control>
-            </div>
-            <Control label="Целевой запас">
-              <RirStepper
-                value={draft.targetRir}
-                onChange={(value) => patchDraft({ targetRir: value })}
-              />
-            </Control>
-          </>
-        )}
-
-        <p className="text-xs text-ink-muted">
-          {memory ? (
-            <>
-              в прошлый раз: <span className="num text-ink">{memory}</span>
-            </>
-          ) : (
-            'ещё не выполнялось'
-          )}
-        </p>
-      </div>
-
       {dirty ? (
-        // Полоса на всю ширину строки: пока она видна, цели в базе прежние.
+        // Полоса видна и на свёрнутой строке: пока она здесь, цели в базе прежние.
         <div className="flex items-center gap-2 border-t border-stamp/60 bg-stamp/10 px-3 py-2.5">
           <span className="mark flex-1 text-stamp-lit">не сохранено</span>
           <Button size="sm" onClick={save}>

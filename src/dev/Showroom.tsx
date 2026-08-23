@@ -35,6 +35,8 @@ import { LoginPage } from '@/features/auth'
 import { DayCard } from '@/features/session/HomePage'
 import { SessionRow } from '@/features/session/HistoryPage'
 import { ProgramCard } from '@/features/programs/ProgramsPage'
+import { ProgramItemRow } from '@/features/programs/ProgramItemRow'
+import type { ProgramItemWithExercise } from '@/types/domain'
 
 /**
  * Витрина дизайн-системы. Живёт только в дев-сборке и нужна ровно для одного:
@@ -172,6 +174,52 @@ const PROGRAM_IDLE = {
   dayNames: ['Присед', 'Жим', 'Тяга'],
 } as unknown as ComponentProps<typeof ProgramCard>['program']
 
+/** Строки конструктора программы: цели упражнения дня. */
+function programItem(
+  id: string,
+  name: string,
+  kind: 'strength' | 'cardio',
+  target: Partial<ProgramItemWithExercise>,
+): ProgramItemWithExercise {
+  return {
+    id,
+    exercise_id: id,
+    order_index: 0,
+    target_sets: 3,
+    rep_min: null,
+    rep_max: null,
+    target_rir: null,
+    target_duration_sec: null,
+    target_distance_m: null,
+    last_weight_kg: null,
+    last_reps: null,
+    last_duration_sec: null,
+    last_distance_m: null,
+    exercise: { id, name_ru: name, kind, equipment: 'dumbbell', weight_step_kg: 2.5 },
+    ...target,
+  } as unknown as ProgramItemWithExercise
+}
+
+const PROGRAM_ITEM_STRENGTH = programItem('pi-1', 'Жим гантелей сидя', 'strength', {
+  target_sets: 4,
+  rep_min: 8,
+  rep_max: 12,
+  target_rir: 2,
+  last_weight_kg: 55,
+  last_reps: 8,
+})
+
+const PROGRAM_ITEM_PLAIN = programItem('pi-2', 'Тяга верхнего блока широким хватом', 'strength', {
+  rep_min: 10,
+  rep_max: 15,
+})
+
+const PROGRAM_ITEM_CARDIO = programItem('pi-3', 'Бег на дорожке', 'cardio', {
+  target_sets: 1,
+  target_duration_sec: 600,
+  target_distance_m: 1500,
+})
+
 const HISTORY_DONE = {
   session: { id: 'sess-1', started_at: '2026-08-13T17:05:00.000Z', state: 'finished' },
   dayName: 'День A · верх',
@@ -297,6 +345,40 @@ export function Showroom() {
           onDelete={noop}
           onActivate={noop}
         />
+      </section>
+
+      <Divider label="конструктор: упражнения дня" />
+      <section>
+        <ul className="flex flex-col gap-2.5">
+          <ProgramItemRow
+            item={PROGRAM_ITEM_STRENGTH}
+            index={0}
+            defaultOpen
+            canMoveUp={false}
+            canMoveDown
+            onMove={noop}
+            onDelete={noop}
+            onPatch={noop}
+          />
+          <ProgramItemRow
+            item={PROGRAM_ITEM_PLAIN}
+            index={1}
+            canMoveUp
+            canMoveDown
+            onMove={noop}
+            onDelete={noop}
+            onPatch={noop}
+          />
+          <ProgramItemRow
+            item={PROGRAM_ITEM_CARDIO}
+            index={2}
+            canMoveUp
+            canMoveDown={false}
+            onMove={noop}
+            onDelete={noop}
+            onPatch={noop}
+          />
+        </ul>
       </section>
 
       <Divider label="история" />

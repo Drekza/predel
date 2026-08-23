@@ -11,7 +11,8 @@ type NumberStepperProps = {
   max?: number
   precision?: number
   unit?: string
-  size?: 'md' | 'lg'
+  /** sm — для двух степперов в одной строке (диапазон повторов): клавиши 40×44. */
+  size?: 'sm' | 'md' | 'lg'
   'aria-label'?: string
 }
 
@@ -85,10 +86,13 @@ export function NumberStepper({
     <div
       role="group"
       aria-label={ariaLabel}
-      className={cn('flex items-stretch', size === 'lg' ? 'gap-2' : 'gap-1.5')}
+      className={cn(
+        'flex items-stretch',
+        size === 'lg' ? 'gap-2' : size === 'sm' ? 'gap-1' : 'gap-1.5',
+      )}
     >
       <StepperButton onStep={() => applyStep(-1)} label="Уменьшить" size={size} disabled={atMin}>
-        <Minus size={size === 'lg' ? 24 : 19} strokeWidth={2.75} aria-hidden />
+        <Minus size={size === 'lg' ? 24 : size === 'sm' ? 17 : 19} strokeWidth={2.75} aria-hidden />
       </StepperButton>
 
       {editing ? (
@@ -117,7 +121,11 @@ export function NumberStepper({
           className={cn(
             'plate num min-w-0 flex-1 rounded-sm text-center',
             'outline-2 outline-offset-2 outline-stamp',
-            size === 'lg' ? 'h-14 text-readout' : 'h-11 text-[1.375rem] font-semibold',
+            size === 'lg'
+              ? 'h-14 text-readout'
+              : size === 'sm'
+                ? 'h-11 text-xl font-semibold'
+                : 'h-11 text-[1.375rem] font-semibold',
           )}
         />
       ) : (
@@ -127,9 +135,9 @@ export function NumberStepper({
           aria-label={ariaLabel ? `${ariaLabel}: ${display}` : `Значение: ${display}`}
           className={cn(
             // Пластина со шкалой: показание стоит на гравировке, как на приборе.
-            'plate plate-etch tap grid min-w-0 flex-1 place-items-center rounded-sm px-2',
+            'plate plate-etch tap grid min-w-0 flex-1 place-items-center rounded-sm',
             'transition-[background-color] duration-100 ease-station hover:bg-plate-2',
-            size === 'lg' ? 'h-14 pb-2' : 'h-11 pb-1.5',
+            size === 'lg' ? 'h-14 px-2 pb-2' : size === 'sm' ? 'h-11 px-1 pb-1.5' : 'h-11 px-2 pb-1.5',
           )}
         >
           <span className="flex items-baseline gap-1.5">
@@ -137,7 +145,11 @@ export function NumberStepper({
               className={cn(
                 'num leading-none',
                 value === null ? 'text-plate-muted' : 'text-plate-ink',
-                size === 'lg' ? 'text-readout' : 'text-[1.375rem] font-semibold -tracking-[0.03em]',
+                size === 'lg'
+                  ? 'text-readout'
+                  : size === 'sm'
+                    ? 'text-xl font-semibold -tracking-[0.03em]'
+                    : 'text-[1.375rem] font-semibold -tracking-[0.03em]',
               )}
             >
               {display}
@@ -151,7 +163,7 @@ export function NumberStepper({
       )}
 
       <StepperButton onStep={() => applyStep(1)} label="Увеличить" size={size} disabled={atMax}>
-        <Plus size={size === 'lg' ? 24 : 19} strokeWidth={2.75} aria-hidden />
+        <Plus size={size === 'lg' ? 24 : size === 'sm' ? 17 : 19} strokeWidth={2.75} aria-hidden />
       </StepperButton>
     </div>
   )

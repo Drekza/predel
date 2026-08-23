@@ -71,10 +71,27 @@ function renderRow(over: Partial<ProgramItemWithExercise> = {}) {
 
 const setsGroup = () => screen.getByRole('group', { name: 'целевые подходы' })
 
+/** Шапка-переключатель строки: тап раскрывает редактор целей. */
+const expandRow = (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(screen.getByRole('button', { name: /Жим лёжа/, expanded: false }))
+
 describe('ProgramItemRow', () => {
+  it('строка свёрнута: видна сводка целей, редактора нет', async () => {
+    const user = userEvent.setup()
+    renderRow()
+
+    expect(screen.getByText('3 × 8–12')).toBeInTheDocument()
+    expect(screen.getByText('запас 2')).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'целевые подходы' })).not.toBeInTheDocument()
+
+    await expandRow(user)
+    expect(setsGroup()).toBeInTheDocument()
+  })
+
   it('правка уходит на сервер только по кнопке', async () => {
     const user = userEvent.setup()
     const { onPatch } = renderRow()
+    await expandRow(user)
 
     await user.click(stepKey(setsGroup(), 'Уменьшить'))
     expect(onPatch).not.toHaveBeenCalled()
@@ -89,6 +106,7 @@ describe('ProgramItemRow', () => {
   it('отмена возвращает серверные цели и убирает полосу', async () => {
     const user = userEvent.setup()
     const { onPatch } = renderRow()
+    await expandRow(user)
 
     await user.click(stepKey(setsGroup(), 'Увеличить'))
     expect(setsGroup()).toHaveTextContent('4')

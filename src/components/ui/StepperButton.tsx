@@ -4,7 +4,7 @@ import { cn } from '@/lib/cn'
 type StepperButtonProps = {
   onStep: () => void
   label: string
-  size: 'md' | 'lg'
+  size: 'sm' | 'md' | 'lg'
   disabled?: boolean
   children: ReactNode
   className?: string
@@ -83,7 +83,9 @@ export function StepperButton({
         'transition-[background-color,color,transform] duration-75 ease-station',
         'hover:bg-panel active:translate-y-px',
         'disabled:bg-panel disabled:text-ink-muted/35 disabled:shadow-none disabled:active:translate-y-0',
-        size === 'lg' ? 'h-14 w-14' : 'h-11 w-11',
+        // sm ниже не становится: 44px по высоте — минимум тач-цели. Уже — да:
+        // он существует ради двух степперов в одной строке на экране 375px.
+        size === 'lg' ? 'h-14 w-14' : size === 'sm' ? 'h-11 w-10' : 'h-11 w-11',
         className,
       )}
       onPointerDown={(event) => {
