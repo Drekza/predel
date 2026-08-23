@@ -1,5 +1,7 @@
 import { useState } from 'react'
+import { Plus } from 'lucide-react'
 
+import { Button } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { formatVolume } from '@/lib/format'
 import { DEFAULT_WEIGHT_STEP_KG } from '@/lib/constants'
@@ -60,6 +62,11 @@ export function ExerciseBlock({
   const doneSets = view.sets.length
   const volumeKg = view.sets.reduce((sum, set) => sum + setVolumeKg(set), 0)
 
+  // Цель по подходам закрыта — строка ввода складывается в одну кнопку.
+  // «Добавить подход» раскрывает её обратно и до конца блока не прячет.
+  const [extraOpen, setExtraOpen] = useState(false)
+  const showBar = doneSets < view.targetSets || extraOpen
+
   return (
     <section
       className={cn(
@@ -95,30 +102,46 @@ export function ExerciseBlock({
       </header>
 
       {view.sets.length > 0 ? (
-        <ul className="flex flex-col gap-1.5">
+        // Общий «журнал»: строки-записи без собственных корпусов. Вертикаль
+        // экрана принадлежит вводу, а не архиву сделанного.
+        <ul className="recess divide-y divide-edge/40 overflow-hidden rounded-sm">
           {view.sets.map((set, index) => (
-            <li key={set.client_id}>
-              <SetRow
-                set={set}
-                index={index + 1}
-                targetRir={view.targetRir}
-                weightStepKg={view.exercise.weight_step_kg || DEFAULT_WEIGHT_STEP_KG}
-                onSave={(patch) => onUpdateSet(set, patch)}
-                onDelete={() => onDeleteSet(set)}
-              />
-            </li>
+            <SetRow
+              key={set.client_id}
+              set={set}
+              index={index + 1}
+              targetRir={view.targetRir}
+              weightStepKg={view.exercise.weight_step_kg || DEFAULT_WEIGHT_STEP_KG}
+              onSave={(patch) => onUpdateSet(set, patch)}
+              onDelete={() => onDeleteSet(set)}
+            />
           ))}
         </ul>
       ) : null}
 
-      <SetInputBar
-        draft={state.draft}
-        onChange={setDraft}
-        onSubmit={(draft) => onLog(view, draft)}
-        weightStepKg={view.exercise.weight_step_kg || DEFAULT_WEIGHT_STEP_KG}
-        targetRir={view.targetRir}
-        disabled={disabled}
-      />
+      {showBar ? (
+        <SetInputBar
+          draft={state.draft}
+          onChange={setDraft}
+          onSubmit={(draft) => onLog(view, draft)}
+          weightStepKg={view.exercise.weight_step_kg || DEFAULT_WEIGHT_STEP_KG}
+          targetRir={view.targetRir}
+          disabled={disabled}
+        />
+      ) : (
+        // Цель выполнена — строка ввода складывается: блок перестаёт занимать
+        // экран, но сверхплановый подход в одном тапе.
+        <Button
+          variant="outline"
+          size="sm"
+          fullWidth
+          disabled={disabled}
+          onClick={() => setExtraOpen(true)}
+        >
+          <Plus size={15} aria-hidden />
+          {isCardio ? 'Добавить отрезок' : 'Добавить подход'}
+        </Button>
+      )}
     </section>
   )
 }

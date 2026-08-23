@@ -32,9 +32,13 @@ const SWIPE_THRESHOLD_PX = 56
 const SWIPE_MAX_PX = 84
 
 /**
- * Одна записанная строка подхода.
- * Тап по значению — правка на месте, свайп влево или корзина — удаление
- * с инлайн-подтверждением. Модальных окон в тренировке нет.
+ * Одна строка журнала подходов. Строки лежат в общем утопленном «журнале»
+ * (см. ExerciseBlock), без собственных корпусов: записанный подход — это
+ * печатная строка, а не орган управления, и вертикаль экрана тратится на ввод.
+ *
+ * Тап по строке — правка на месте, свайп влево — удаление с инлайн-
+ * подтверждением; корзина живёт в раскрытой правке (путь для мыши).
+ * Модальных окон в тренировке нет.
  */
 export function SetRow({ set, index, targetRir, weightStepKg, onSave, onDelete }: SetRowProps) {
   const [mode, setMode] = useState<Mode>('view')
@@ -45,23 +49,26 @@ export function SetRow({ set, index, targetRir, weightStepKg, onSave, onDelete }
 
   if (mode === 'edit') {
     return (
-      <SetEditor
-        set={set}
-        index={index}
-        targetRir={targetRir}
-        weightStepKg={weightStepKg}
-        onCancel={() => setMode('view')}
-        onSave={(patch) => {
-          onSave(patch)
-          setMode('view')
-        }}
-      />
+      <li>
+        <SetEditor
+          set={set}
+          index={index}
+          targetRir={targetRir}
+          weightStepKg={weightStepKg}
+          onCancel={() => setMode('view')}
+          onConfirmDelete={() => setMode('confirm-delete')}
+          onSave={(patch) => {
+            onSave(patch)
+            setMode('view')
+          }}
+        />
+      </li>
     )
   }
 
   if (mode === 'confirm-delete') {
     return (
-      <div className="bezel flex items-center gap-2 rounded-sm bg-panel-2 px-3 py-2">
+      <li className="flex items-center gap-2 border-l-2 border-stamp bg-stamp/10 py-1.5 pr-1.5 pl-3">
         <span className="flex-1 text-sm text-ink">Удалить подход {index}?</span>
         <Button size="sm" variant="ghost" onClick={() => setMode('view')}>
           Отмена
@@ -69,7 +76,7 @@ export function SetRow({ set, index, targetRir, weightStepKg, onSave, onDelete }
         <Button size="sm" variant="danger" onClick={onDelete}>
           Удалить
         </Button>
-      </div>
+      </li>
     )
   }
 
@@ -78,10 +85,10 @@ export function SetRow({ set, index, targetRir, weightStepKg, onSave, onDelete }
     : formatStrengthSet(set.weight_kg, set.reps, set.rir)
 
   return (
-    <div
-      className="relative overflow-hidden rounded-sm"
+    <li
+      className="relative overflow-hidden"
       onPointerDown={(event) => {
-        // Мышью не свайпают — там есть корзина.
+        // Мышью не свайпают — корзина ждёт в правке строки.
         if (event.pointerType === 'mouse') return
         swipeStart.current = event.clientX
       }}
@@ -109,13 +116,13 @@ export function SetRow({ set, index, targetRir, weightStepKg, onSave, onDelete }
       </span>
 
       <div
-        className="recess relative flex items-center gap-2.5 rounded-sm py-1 pr-1 pl-1.5"
+        className="relative flex items-center gap-2.5 bg-recess pr-2.5 pl-2"
         style={offset === 0 ? undefined : { transform: `translateX(${offset}px)` }}
       >
         {/* Клеймо подхода: оттиск ставится в момент записи и больше не двигается. */}
         <span
           aria-hidden
-          className="stamped animate-stamp num grid size-7 shrink-0 place-items-center rounded-xs text-xs font-semibold"
+          className="stamped animate-stamp num grid size-6 shrink-0 place-items-center rounded-xs text-[11px] font-semibold"
         >
           {index}
         </span>
@@ -124,7 +131,7 @@ export function SetRow({ set, index, targetRir, weightStepKg, onSave, onDelete }
           type="button"
           onClick={() => setMode('edit')}
           aria-label={`Подход ${index}: ${label}. Изменить`}
-          className="tap flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
+          className="tap flex h-11 min-w-0 flex-1 items-center gap-2 text-left"
         >
           <span className={cn('num truncate text-sm', isCardio ? 'text-ink-muted' : 'text-ink')}>
             {label}
@@ -144,19 +151,10 @@ export function SetRow({ set, index, targetRir, weightStepKg, onSave, onDelete }
               className="size-1.5 shrink-0 bg-ink-muted"
             />
           ) : null}
-          <Pencil size={13} aria-hidden className="ml-auto shrink-0 text-ink-muted/60" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setMode('confirm-delete')}
-          aria-label={`Удалить подход ${index}`}
-          className="tap grid size-11 shrink-0 place-items-center rounded-sm text-ink-muted transition-colors duration-100 ease-station hover:text-stamp"
-        >
-          <Trash2 size={15} aria-hidden />
+          <Pencil size={12} aria-hidden className="ml-auto shrink-0 text-ink-muted/50" />
         </button>
       </div>
-    </div>
+    </li>
   )
 }
 
@@ -168,10 +166,19 @@ type SetEditorProps = {
   targetRir?: number | null
   weightStepKg: number
   onCancel: () => void
+  onConfirmDelete: () => void
   onSave: (patch: SetPatch) => void
 }
 
-function SetEditor({ set, index, targetRir, weightStepKg, onCancel, onSave }: SetEditorProps) {
+function SetEditor({
+  set,
+  index,
+  targetRir,
+  weightStepKg,
+  onCancel,
+  onConfirmDelete,
+  onSave,
+}: SetEditorProps) {
   const isCardio = set.kind === 'cardio'
 
   const [weightKg, setWeightKg] = useState<number | null>(set.weight_kg)
@@ -204,8 +211,18 @@ function SetEditor({ set, index, targetRir, weightStepKg, onCancel, onSave }: Se
   }
 
   return (
-    <div className="flex flex-col gap-2.5 rounded-sm border border-stamp/60 bg-panel-2 px-3 py-3">
-      <span className="mark text-stamp-lit">подход {index}</span>
+    <div className="flex flex-col gap-2.5 border-l-2 border-stamp bg-panel-2 px-3 py-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="mark text-stamp-lit">подход {index}</span>
+        <button
+          type="button"
+          aria-label={`Удалить подход ${index}`}
+          onClick={onConfirmDelete}
+          className="tap -mr-1.5 grid h-11 w-11 place-items-center rounded-sm text-ink-muted transition-colors duration-100 ease-station hover:text-stamp"
+        >
+          <Trash2 size={15} aria-hidden />
+        </button>
+      </div>
 
       {isCardio ? (
         <>

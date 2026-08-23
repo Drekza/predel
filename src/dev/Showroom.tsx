@@ -105,6 +105,8 @@ const BENCH: SessionExerciseView = {
     strengthSet('s-1', 82.5, 10, 2),
     strengthSet('s-2', 82.5, 9, 1),
     strengthSet('s-3', 85, 7, 1, { pending: true }),
+    // Четвёртый закрывает цель: блок показывает сложенную строку ввода.
+    strengthSet('s-4', 85, 6, 2),
   ],
 }
 

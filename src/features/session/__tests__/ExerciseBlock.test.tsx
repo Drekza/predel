@@ -157,6 +157,27 @@ describe('ExerciseBlock — силовое упражнение', () => {
     expect(screen.getByText('/3')).toBeInTheDocument()
   })
 
+  it('после закрытия цели строка ввода складывается в «Добавить подход»', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <ExerciseBlock
+        view={view({
+          targetSets: 2,
+          sets: [row(), row({ client_id: 'c2' })],
+        })}
+        onLog={noop}
+        onUpdateSet={noop}
+        onDeleteSet={noop}
+      />,
+    )
+
+    expect(screen.queryByRole('button', { name: 'Записать подход' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Добавить подход' }))
+    expect(screen.getByRole('button', { name: 'Записать подход' })).toBeInTheDocument()
+  })
+
   it('следующий подход предзаполняется предыдущим подходом сессии', async () => {
     const user = userEvent.setup()
     const onLog = vi.fn()
@@ -312,6 +333,8 @@ describe('SetRow', () => {
       <SetRow set={row()} index={1} weightStepKg={2.5} onSave={noop} onDelete={onDelete} />,
     )
 
+    // Корзина живёт в правке строки: свайп для мыши недоступен.
+    await user.click(screen.getByRole('button', { name: /Подход 1/ }))
     await user.click(screen.getByRole('button', { name: 'Удалить подход 1' }))
     expect(screen.getByText('Удалить подход 1?')).toBeInTheDocument()
     expect(onDelete).not.toHaveBeenCalled()
