@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
-import { Check, FileText } from 'lucide-react'
+import { Check, FileText, Trash2 } from 'lucide-react'
 
 import { cn } from '@/lib/cn'
 import {
@@ -12,9 +12,9 @@ import {
   pluralRu,
 } from '@/lib/format'
 import type { ExerciseKind } from '@/types/domain'
-import { Button, Card, CardBody, EmptyState, Skeleton } from '@/components/ui'
+import { Button, Card, CardBody, EmptyState, Skeleton, useToast } from '@/components/ui'
 
-import { useSessionBoard } from './api'
+import { useDeleteSession, useSessionBoard } from './api'
 import { buildSessionText, sessionExportFilename } from './exportText'
 import { computeBreakdown } from './prefill'
 import { SessionExportSheet } from './SessionExportSheet'
@@ -34,7 +34,10 @@ export function SessionSummaryPage() {
   const { sessionId } = useParams<{ sessionId: string }>()
   const navigate = useNavigate()
   const board = useSessionBoard(sessionId)
+  const toast = useToast()
+  const deleteSession = useDeleteSession()
   const [exportOpen, setExportOpen] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
 
   const nameIndex = useMemo(() => {
     const map = new Map<string, { name: string; kind: ExerciseKind }>()
@@ -94,6 +97,24 @@ export function SessionSummaryPage() {
 
   const { totals } = board
   const hasCardio = totals.cardioSec > 0 || totals.cardioDistanceM > 0
+
+  // Удалять можно только закрытую тренировку, и только когда очередь по ней
+  // пуста: иначе доехавшие следом операции воскресят удалённые строки ошибками.
+  const canDelete = board.session.state !== 'active' && board.pending === 0
+
+  const handleDelete = () => {
+    if (!sessionId) return
+    deleteSession.mutate(
+      { sessionId },
+      {
+        onSuccess: () => {
+          toast.show('Тренировка удалена')
+          navigate('/history', { replace: true })
+        },
+        onError: () => toast.show('Не удалось удалить тренировку', 'error'),
+      },
+    )
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -192,6 +213,43 @@ export function SessionSummaryPage() {
           На главную
         </Button>
       </div>
+
+      {/* Удаление — тихой строкой в самом низу: истории оно нужно редко,
+          а сносит тренировку вместе со всеми подходами безвозвратно. */}
+      {canDelete ? (
+        confirmingDelete ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-sm border border-stamp/60 bg-stamp/10 px-3 py-2.5">
+            <span className="flex-1 text-xs text-ink">
+              Удалить тренировку вместе со всеми подходами?
+            </span>
+            <Button
+              size="sm"
+              variant="danger"
+              loading={deleteSession.isPending}
+              onClick={handleDelete}
+            >
+              Удалить
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={deleteSession.isPending}
+              onClick={() => setConfirmingDelete(false)}
+            >
+              Отмена
+            </Button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmingDelete(true)}
+            className="tap mx-auto inline-flex items-center gap-1.5 rounded-sm px-3 py-2 text-xs text-ink-muted transition-colors duration-100 ease-station hover:text-stamp"
+          >
+            <Trash2 size={14} aria-hidden />
+            Удалить тренировку
+          </button>
+        )
+      ) : null}
 
       <SessionExportSheet
         open={exportOpen}

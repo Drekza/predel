@@ -750,6 +750,28 @@ export function useSessionsHistory() {
 }
 
 /**
+ * Удаление тренировки из истории. Идёт в сеть напрямую, мимо офлайн-очереди:
+ * это административное действие над закрытой сессией, а не запись фактов
+ * тренировки, и делать его в офлайне незачем. Подходы удалять отдельно
+ * не нужно — их снесёт каскад ON DELETE в БД.
+ */
+export function useDeleteSession(): UseMutationResult<void, unknown, { sessionId: string }> {
+  const client = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({ sessionId }): Promise<void> => {
+      const { error } = await supabase.from('sessions').delete().eq('id', sessionId)
+      if (error) throw error
+    },
+    onSuccess: (_data, { sessionId }) => {
+      // Ключи иерархические: префикс qk.session(id) снимает и кэш подходов.
+      client.removeQueries({ queryKey: qk.session(sessionId) })
+      void client.invalidateQueries({ queryKey: qk.sessions() })
+    },
+  })
+}
+
+/**
  * Перечитать подходы сессии. Экран зовёт это при возврате из фона:
  * пока приложение было свёрнуто, очередь могла дослать операции.
  */
