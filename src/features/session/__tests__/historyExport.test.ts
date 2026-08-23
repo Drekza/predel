@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import type { HistoryRow } from '../api'
+import type { HistoryExportRow, HistoryExportSet, HistoryRow } from '../api'
 import {
   buildHistoryCsv,
+  buildHistorySetsCsv,
+  buildHistorySetsTableText,
   buildHistoryTableText,
   formatPeriod,
   historyExportFilename,
@@ -44,6 +46,28 @@ function row(over: {
       ...over.totals,
     },
   }
+}
+
+function exportSet(over: Partial<HistoryExportSet> = {}): HistoryExportSet {
+  return {
+    exercise_id: 'E1',
+    exerciseName: 'Жим лёжа',
+    kind: 'strength',
+    weight_kg: 80,
+    reps: 8,
+    rir: 2,
+    duration_sec: null,
+    distance_m: null,
+    logged_at: '2026-08-15T15:31:00.000Z',
+    ...over,
+  }
+}
+
+function fullRow(
+  over: Parameters<typeof row>[0] & { sets?: HistoryExportSet[] } = {},
+): HistoryExportRow {
+  const { sets, ...rest } = over
+  return { ...row(rest), sets: sets ?? [exportSet(), exportSet({ weight_kg: 82.5 })] }
 }
 
 // --- Текстовая таблица -----------------------------------------------------
@@ -114,6 +138,56 @@ describe('buildHistoryTableText', () => {
   })
 })
 
+// --- Полный текстовый журнал -----------------------------------------------
+
+describe('buildHistorySetsTableText', () => {
+  it('строка = подход; дата и тренировка только на первой строке блока', () => {
+    const text = buildHistorySetsTableText({
+      rows: [
+        fullRow({
+          sets: [
+            exportSet(),
+            exportSet({ weight_kg: 82.5 }),
+            exportSet({
+              exercise_id: 'E2',
+              exerciseName: 'Бег',
+              kind: 'cardio',
+              weight_kg: null,
+              reps: null,
+              rir: null,
+              duration_sec: 720,
+              distance_m: 2100,
+            }),
+          ],
+        }),
+      ],
+      fromKey: '2026-07-01',
+      toKey: '2026-08-24',
+    })
+
+    expect(text).toContain('Упражнение')
+    expect(text).toContain('80 кг × 8 · RIR 2')
+    expect(text).toContain('82,5 кг × 8 · RIR 2')
+    expect(text).toContain('Бег')
+    expect(text).toContain('12:00 · 2,1 км')
+    // Дата встречается один раз на тренировку, а не на каждый подход.
+    expect(text.split('15.08.2026').length - 1).toBe(1)
+    // Нумерация внутри упражнения: у «Бег» снова 1.
+    const begLine = text.split('\n').find((line) => line.includes('Бег'))!
+    expect(begLine).toMatch(/\s1\s/)
+  })
+
+  it('тренировка без подходов остаётся строкой с прочерком', () => {
+    const text = buildHistorySetsTableText({
+      rows: [fullRow({ sets: [] })],
+      fromKey: null,
+      toKey: null,
+    })
+    expect(text).toContain('Грудь и трицепс')
+    expect(text).toContain('—')
+  })
+})
+
 // --- Период ----------------------------------------------------------------
 
 describe('formatPeriod', () => {
@@ -170,6 +244,72 @@ describe('buildHistoryCsv', () => {
   })
 })
 
+// --- Полный CSV ------------------------------------------------------------
+
+describe('buildHistorySetsCsv', () => {
+  it('строка = подход: силовой с весом/повторами/RIR/объёмом', () => {
+    const csv = buildHistorySetsCsv([fullRow()])
+    const lines = csv.split('\r\n')
+
+    expect(lines[0]).toBe(
+      'дата;время;тренировка;статус;упражнение;тип;подход;вес, кг;повторы;RIR;объём, кг;кардио, мин;кардио, км;заметка',
+    )
+    expect(lines).toHaveLength(3) // шапка + 2 подхода
+
+    const cells = (lines[1] ?? '').split(';')
+    expect(cells[0]).toBe('2026-08-15')
+    expect(cells[2]).toBe('Грудь и трицепс')
+    expect(cells[4]).toBe('Жим лёжа')
+    expect(cells[5]).toBe('силовой')
+    expect(cells[6]).toBe('1')
+    expect(cells[7]).toBe('80')
+    expect(cells[8]).toBe('8')
+    expect(cells[9]).toBe('2')
+    expect(cells[10]).toBe('640')
+
+    const second = (lines[2] ?? '').split(';')
+    expect(second[6]).toBe('2')
+    expect(second[7]).toBe('82,5')
+    expect(second[10]).toBe('660')
+  })
+
+  it('кардио: пустые силовые поля, минуты и километры заполнены', () => {
+    const csv = buildHistorySetsCsv([
+      fullRow({
+        sets: [
+          exportSet({
+            exerciseName: 'Бег',
+            kind: 'cardio',
+            weight_kg: null,
+            reps: null,
+            rir: null,
+            duration_sec: 750,
+            distance_m: 2100,
+          }),
+        ],
+      }),
+    ])
+    const cells = (csv.split('\r\n')[1] ?? '').split(';')
+    expect(cells[5]).toBe('кардио')
+    expect(cells[7]).toBe('')
+    expect(cells[8]).toBe('')
+    expect(cells[9]).toBe('')
+    expect(cells[10]).toBe('')
+    expect(cells[11]).toBe('12,5')
+    expect(cells[12]).toBe('2,1')
+  })
+
+  it('тренировка без подходов даёт одну строку с пустыми полями подхода', () => {
+    const csv = buildHistorySetsCsv([fullRow({ sets: [], note: 'пропуск' })])
+    const lines = csv.split('\r\n')
+    expect(lines).toHaveLength(2)
+    const cells = (lines[1] ?? '').split(';')
+    expect(cells[2]).toBe('Грудь и трицепс')
+    expect(cells[4]).toBe('')
+    expect(cells[13]).toBe('пропуск')
+  })
+})
+
 // --- Имя файла -------------------------------------------------------------
 
 describe('historyExportFilename', () => {
@@ -181,5 +321,11 @@ describe('historyExportFilename', () => {
       'predel-history-2026-07-01.txt',
     )
     expect(historyExportFilename(null, null, 'csv')).toBe('predel-history.csv')
+  })
+
+  it('полный журнал получает суффикс sets', () => {
+    expect(historyExportFilename('2026-07-01', '2026-08-24', 'csv', 'sets')).toBe(
+      'predel-history-sets-2026-07-01-2026-08-24.csv',
+    )
   })
 })

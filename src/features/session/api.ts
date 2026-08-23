@@ -766,19 +766,32 @@ export type HistoryExportRange = {
   toKey: string | null
 }
 
+/** Подход в экспорте: все поля строки плюс имя упражнения. */
+export type HistoryExportSet = SetLike & {
+  exercise_id: string
+  logged_at: string
+  /** name_ru упражнения; упражнение могло исчезнуть — тогда заглушка. */
+  exerciseName: string
+}
+
+/** Строка истории с полным составом: подходы в порядке логирования. */
+export type HistoryExportRow = HistoryRow & { sets: HistoryExportSet[] }
+
 /**
  * Вся история за период одним списком — для экспорта таблицей.
  *
  * В отличие от useSessionsHistory здесь нет страниц: экспортируют период
  * целиком, поэтому сессии выбираются циклом до конца, а подходы — кусками
  * по нескольку сессий. Порядок хронологический: таблица читается как журнал.
+ * Подходы возвращаются целиком, с именами упражнений: экспорт бывает и
+ * сводкой по тренировкам, и полным журналом по подходам.
  */
 export function useHistoryExport(range: HistoryExportRange, enabled: boolean) {
   return useQuery({
     queryKey: [...qk.sessions(), 'history-export', range.fromKey ?? '', range.toKey ?? ''],
     enabled,
     staleTime: 60_000,
-    queryFn: async (): Promise<HistoryRow[]> => {
+    queryFn: async (): Promise<HistoryExportRow[]> => {
       const from = parseDateKey(range.fromKey)
       const to = parseDateKey(range.toKey)
       // Верхняя граница включительно: «по 24.08» значит весь день 24-го.
@@ -816,15 +829,19 @@ export function useHistoryExport(range: HistoryExportRange, enabled: boolean) {
           : []
       const dayNames = new Map(days.map((day) => [day.id, day.name]))
 
-      const setsBySession = new Map<string, Array<SetLike & { exercise_id: string }>>()
+      type RawSet = SetLike & { session_id: string; exercise_id: string; logged_at: string }
+      const setsBySession = new Map<string, RawSet[]>()
       for (let i = 0; i < sessions.length; i += EXPORT_SET_CHUNK) {
         const ids = sessions.slice(i, i + EXPORT_SET_CHUNK).map((session) => session.id)
         const chunk = (unwrap(
           await supabase
             .from('sets')
-            .select('session_id, exercise_id, kind, weight_kg, reps, duration_sec, distance_m')
-            .in('session_id', ids),
-        ) ?? []) as Array<SetLike & { session_id: string; exercise_id: string }>
+            .select(
+              'session_id, exercise_id, kind, weight_kg, reps, rir, duration_sec, distance_m, logged_at',
+            )
+            .in('session_id', ids)
+            .order('logged_at', { ascending: true }),
+        ) ?? []) as RawSet[]
 
         for (const set of chunk) {
           const list = setsBySession.get(set.session_id)
@@ -833,16 +850,35 @@ export function useHistoryExport(range: HistoryExportRange, enabled: boolean) {
         }
       }
 
-      return sessions.map((session) => ({
-        session,
-        dayName: session.program_day_id
-          ? (dayNames.get(session.program_day_id) ?? null)
-          : null,
-        totals: computeSessionTotals(setsBySession.get(session.id) ?? [], {
-          startedAt: session.started_at,
-          finishedAt: session.finished_at,
-        }),
-      }))
+      // Имена упражнений — одним справочником на весь период.
+      const exerciseIds = [
+        ...new Set([...setsBySession.values()].flat().map((set) => set.exercise_id)),
+      ]
+      const exercises =
+        exerciseIds.length > 0
+          ? ((unwrap(
+              await supabase.from('exercises').select('id, name_ru').in('id', exerciseIds),
+            ) ?? []) as Array<Pick<Exercise, 'id' | 'name_ru'>>)
+          : []
+      const exerciseNames = new Map(exercises.map((exercise) => [exercise.id, exercise.name_ru]))
+
+      return sessions.map((session) => {
+        const raw = setsBySession.get(session.id) ?? []
+        return {
+          session,
+          dayName: session.program_day_id
+            ? (dayNames.get(session.program_day_id) ?? null)
+            : null,
+          totals: computeSessionTotals(raw, {
+            startedAt: session.started_at,
+            finishedAt: session.finished_at,
+          }),
+          sets: raw.map((set) => ({
+            ...set,
+            exerciseName: exerciseNames.get(set.exercise_id) ?? 'Упражнение',
+          })),
+        }
+      })
     },
   })
 }

@@ -78,9 +78,11 @@ export { HistoryExportSheet } from './HistoryExportSheet'
 export {
   buildHistoryTableText,
   buildHistoryCsv,
+  buildHistorySetsTableText,
+  buildHistorySetsCsv,
   historyExportFilename,
   formatPeriod,
 } from './historyExport'
-export type { HistoryExportInput } from './historyExport'
+export type { HistoryExportInput, HistoryFullExportInput } from './historyExport'
 export { useHistoryExport } from './api'
-export type { HistoryExportRange } from './api'
+export type { HistoryExportRange, HistoryExportRow, HistoryExportSet } from './api'

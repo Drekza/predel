@@ -9,15 +9,23 @@ import { Button, Field, Input, Segmented, Sheet, Skeleton, useToast } from '@/co
 import { useHistoryExport } from './api'
 import {
   buildHistoryCsv,
+  buildHistorySetsCsv,
+  buildHistorySetsTableText,
   buildHistoryTableText,
   historyExportFilename,
 } from './historyExport'
 
 type ExportFormat = 'text' | 'csv'
+type ExportDetail = 'sets' | 'summary'
 
 const FORMAT_OPTIONS = [
   { value: 'text', label: 'Текст' },
   { value: 'csv', label: 'CSV' },
+] as const
+
+const DETAIL_OPTIONS = [
+  { value: 'sets', label: 'Все подходы' },
+  { value: 'summary', label: 'Сводка' },
 ] as const
 
 /** Быстрые периоды: сколько дней назад начало. null — вся история. */
@@ -51,6 +59,7 @@ export function HistoryExportSheet({ open, onClose }: HistoryExportSheetProps) {
   const [fromKey, setFromKey] = useState(() => daysAgoKey(30))
   const [toKey, setToKey] = useState(() => toDateKey())
   const [format, setFormat] = useState<ExportFormat>('text')
+  const [detail, setDetail] = useState<ExportDetail>('sets')
   const [copying, setCopying] = useState(false)
 
   // Начало позже конца — запрос не шлём и честно говорим почему.
@@ -63,11 +72,18 @@ export function HistoryExportSheet({ open, onClose }: HistoryExportSheetProps) {
   const rows = useMemo(() => query.data ?? [], [query.data])
 
   const content = useMemo(() => {
-    if (format === 'csv') return buildHistoryCsv(rows)
-    return buildHistoryTableText({ rows, fromKey: fromKey || null, toKey: toKey || null })
-  }, [rows, format, fromKey, toKey])
+    const period = { fromKey: fromKey || null, toKey: toKey || null }
+    if (detail === 'sets') {
+      return format === 'csv'
+        ? buildHistorySetsCsv(rows)
+        : buildHistorySetsTableText({ rows, ...period })
+    }
+    return format === 'csv' ? buildHistoryCsv(rows) : buildHistoryTableText({ rows, ...period })
+  }, [rows, format, detail, fromKey, toKey])
 
   const ready = !rangeInvalid && query.isSuccess && rows.length > 0
+  // Все записанные строки, включая кардио-отрезки: человек видит объём выгрузки.
+  const setTotal = useMemo(() => rows.reduce((sum, row) => sum + row.sets.length, 0), [rows])
 
   const onCopy = async () => {
     setCopying(true)
@@ -88,7 +104,7 @@ export function HistoryExportSheet({ open, onClose }: HistoryExportSheetProps) {
     const bom = String.fromCharCode(0xfeff)
     const payload = format === 'csv' ? bom + content : content
     const saved = downloadTextFile(
-      historyExportFilename(fromKey || null, toKey || null, ext),
+      historyExportFilename(fromKey || null, toKey || null, ext, detail),
       payload,
       format === 'csv' ? 'text/csv;charset=utf-8' : undefined,
     )
@@ -145,6 +161,13 @@ export function HistoryExportSheet({ open, onClose }: HistoryExportSheetProps) {
         </div>
 
         <Segmented
+          options={DETAIL_OPTIONS}
+          value={detail}
+          onChange={setDetail}
+          aria-label="Подробность экспорта"
+        />
+
+        <Segmented
           options={FORMAT_OPTIONS}
           value={format}
           onChange={setFormat}
@@ -163,7 +186,14 @@ export function HistoryExportSheet({ open, onClose }: HistoryExportSheetProps) {
           <div className="flex flex-col gap-2">
             <p className="mark text-ink-muted">
               {rows.length}{' '}
-              {pluralRu(rows.length, 'тренировка', 'тренировки', 'тренировок')} за период
+              {pluralRu(rows.length, 'тренировка', 'тренировки', 'тренировок')}
+              {detail === 'sets' ? (
+                <>
+                  {' · '}
+                  {setTotal} {pluralRu(setTotal, 'подход', 'подхода', 'подходов')}
+                </>
+              ) : null}{' '}
+              за период
             </p>
             {/* Поле только для чтения: ровно то, что ляжет в буфер и в файл. */}
             <textarea
