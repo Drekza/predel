@@ -54,6 +54,7 @@ import {
   mergeQueuedSets,
   type SetLike,
 } from './prefill'
+import { clearSessionExtras, useSessionExtras } from './extras'
 
 // --- Общее -----------------------------------------------------------------
 
@@ -351,6 +352,26 @@ export function useExerciseHistory(exerciseIds: string[], excludeSessionId?: str
   })
 }
 
+/**
+ * Упражнения по списку id — для внеплановых упражнений сессии:
+ * у них нет пункта программы, и полные строки надо дотянуть отдельно.
+ */
+function useExercisesByIds(ids: readonly string[]) {
+  const sorted = useMemo(() => [...new Set(ids)].sort(), [ids])
+
+  return useQuery({
+    queryKey: [...qk.exercises(), 'by-ids', sorted],
+    enabled: sorted.length > 0,
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<Exercise[]> => {
+      if (sorted.length === 0) return []
+      return (unwrap(
+        await supabase.from('exercises').select('*').in('id', sorted),
+      ) ?? []) as Exercise[]
+    },
+  })
+}
+
 // --- Сводная доска сессии --------------------------------------------------
 
 export type SessionBoard = {
@@ -376,11 +397,6 @@ export function useSessionBoard(sessionId: string | undefined): SessionBoard {
   const setsQuery = useSessionSets(sessionId)
 
   const plan = planQuery.data ?? null
-  const exerciseIds = useMemo(
-    () => (plan?.items ?? []).map((item) => item.exercise_id),
-    [plan],
-  )
-  const historyQuery = useExerciseHistory(exerciseIds, sessionId)
 
   // Подписка на очередь: любое изменение перерисует экран.
   useOfflineQueue()
@@ -391,6 +407,31 @@ export function useSessionBoard(sessionId: string | undefined): SessionBoard {
     () => (sessionId ? mergeQueuedSets(serverSets ?? [], ops, sessionId) : []),
     [serverSets, ops, sessionId],
   )
+
+  // Внеплановые упражнения: выбранные на тренировке (extras) плюс те, по
+  // которым уже есть подходы вне плана дня — вторые переживают любой сброс
+  // локального списка, потому что восстанавливаются из самих sets.
+  const extras = useSessionExtras(sessionId)
+  const adhocIds = useMemo(() => {
+    const planned = new Set((plan?.items ?? []).map((item) => item.exercise_id))
+    const ids: string[] = []
+    for (const id of extras) {
+      if (!planned.has(id) && !ids.includes(id)) ids.push(id)
+    }
+    for (const set of sets) {
+      if (!planned.has(set.exercise_id) && !ids.includes(set.exercise_id)) {
+        ids.push(set.exercise_id)
+      }
+    }
+    return ids
+  }, [plan, extras, sets])
+  const adhocQuery = useExercisesByIds(adhocIds)
+
+  const exerciseIds = useMemo(
+    () => [...(plan?.items ?? []).map((item) => item.exercise_id), ...adhocIds],
+    [plan, adhocIds],
+  )
+  const historyQuery = useExerciseHistory(exerciseIds, sessionId)
 
   const views = useMemo<SessionExerciseView[]>(() => {
     if (!plan) return []
@@ -419,8 +460,35 @@ export function useSessionBoard(sessionId: string | undefined): SessionBoard {
       sets: byExercise.get(item.exercise_id) ?? [],
     }))
 
-    return planned
-  }, [plan, sets])
+    // Внеплановые — после плана, в порядке добавления. Без целей: у них нет
+    // пункта программы, а значит ни плановых подходов, ни памяти прошлого раза.
+    const adhocById = new Map((adhocQuery.data ?? []).map((exercise) => [exercise.id, exercise]))
+    const adhoc = adhocIds.flatMap<SessionExerciseView>((id, index) => {
+      const exercise = adhocById.get(id)
+      if (!exercise) return [] // строка упражнения ещё едет с сервера
+      return [
+        {
+          programItemId: null,
+          exercise,
+          kind: exercise.kind,
+          orderIndex: plan.items.length + index,
+          targetSets: 0,
+          repMin: null,
+          repMax: null,
+          targetRir: null,
+          targetDurationSec: null,
+          targetDistanceM: null,
+          lastWeightKg: null,
+          lastReps: null,
+          lastDurationSec: null,
+          lastDistanceM: null,
+          sets: byExercise.get(id) ?? [],
+        },
+      ]
+    })
+
+    return [...planned, ...adhoc]
+  }, [plan, sets, adhocIds, adhocQuery.data])
 
   const totals = useMemo(
     () =>
@@ -581,6 +649,7 @@ function useCloseSession(state: Extract<SessionState, 'finished' | 'abandoned'>)
     },
     onSuccess: (_data, vars) => {
       // Локально сессия закрыта сразу: экран не должен ждать сеть.
+      clearSessionExtras(vars.sessionId)
       client.setQueryData(qk.activeSession(), null)
       client.setQueryData<SessionPlan | null>(qk.session(vars.sessionId), (previous) =>
         previous

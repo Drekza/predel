@@ -63,5 +63,13 @@ export {
 
 export type { PrefillInput, SessionProgress, ExerciseBreakdown, SetLike } from './prefill'
 
+export {
+  addExtraExercise,
+  removeExtraExercise,
+  clearSessionExtras,
+  getExtraExerciseIds,
+  useSessionExtras,
+} from './extras'
+
 export { buildSessionText, sessionExportFilename } from './exportText'
 export type { SessionExportInput } from './exportText'

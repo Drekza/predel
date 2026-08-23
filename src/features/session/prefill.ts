@@ -235,6 +235,9 @@ export function targetLine(view: SessionExerciseView): string {
     return target === EM_DASH ? 'кардио · вне зачёта' : `цель ${target}`
   }
 
+  // Добавлено на тренировке: пункта программы нет, целей нет — так и пишем.
+  if (view.programItemId === null) return 'вне плана'
+
   const range = formatRepRange(view.repMin, view.repMax)
   const head = range === EM_DASH ? `${view.targetSets} подх.` : `${view.targetSets} × ${range}`
   return view.targetRir === null ? head : `${head}, ${formatRir(view.targetRir)}`

@@ -64,8 +64,9 @@ export function ExerciseBlock({
 
   // Цель по подходам закрыта — строка ввода складывается в одну кнопку.
   // «Добавить подход» раскрывает её обратно и до конца блока не прячет.
+  // У внепланового упражнения цели нет, поэтому строка открыта всегда.
   const [extraOpen, setExtraOpen] = useState(false)
-  const showBar = doneSets < view.targetSets || extraOpen
+  const showBar = doneSets < view.targetSets || extraOpen || view.programItemId === null
 
   return (
     <section
@@ -92,7 +93,10 @@ export function ExerciseBlock({
           {/* Счётчик поверенных подходов стоит на пластине — как отпечатанный. */}
           <span className="plate num rounded-xs px-2 py-0.5 text-sm leading-tight">
             {doneSets}
-            <span className="text-plate-muted">/{view.targetSets}</span>
+            {/* «2/0» у внепланового читалось бы как перевыполненный ноль. */}
+            {view.programItemId !== null ? (
+              <span className="text-plate-muted">/{view.targetSets}</span>
+            ) : null}
           </span>
           {isCardio ? <span className="mark text-ink-muted">разминка</span> : null}
           {!isCardio && volumeKg > 0 ? (

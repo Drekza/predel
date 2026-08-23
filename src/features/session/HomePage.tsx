@@ -14,6 +14,12 @@ import {
 } from './api'
 
 /**
+ * Разовая тренировка — сессия без дня программы. Метка-ключ живёт в тех же
+ * состояниях подтверждения и загрузки, что и id дней, поэтому строковая.
+ */
+const FREE_START_ID = '__free__'
+
+/**
  * Главный экран: что тренируем сегодня.
  * Если тренировка уже идёт — она и есть главное на экране.
  */
@@ -59,7 +65,7 @@ export function HomePage() {
   const start = (dayId: string) => {
     setConfirmDayId(null)
     setStartingDayId(dayId)
-    startSession.mutate(dayId, {
+    startSession.mutate(dayId === FREE_START_ID ? null : dayId, {
       onSuccess: (created) => navigate(`/session/${created.id}`),
       onError: () => {
         setStartingDayId(null)
@@ -184,6 +190,43 @@ export function HomePage() {
           action={<Button onClick={() => navigate('/programs')}>Собрать программу</Button>}
         />
       )}
+
+      {/* Разовая тренировка: сессия без дня программы. Упражнения выбираются
+          на месте и в план не записываются — программа остаётся нетронутой. */}
+      <section className="flex flex-col gap-1.5">
+        {confirmDayId === FREE_START_ID ? (
+          <div className="flex flex-col gap-2 rounded-lg border border-stamp/60 bg-panel-2 px-4 py-3.5">
+            <p className="text-sm leading-snug text-ink">
+              Идёт тренировка «{activeDayName ?? 'Свободная тренировка'}». Начать разовую значит
+              бросить её без итогов.
+            </p>
+            <div className="flex gap-2">
+              <Button variant="ghost" size="sm" fullWidth onClick={() => setConfirmDayId(null)}>
+                Отмена
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                fullWidth
+                loading={startingDayId === FREE_START_ID && startSession.isPending}
+                onClick={() => start(FREE_START_ID)}
+              >
+                Бросить и начать
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button
+            variant="outline"
+            fullWidth
+            loading={startingDayId === FREE_START_ID && startSession.isPending}
+            onClick={() => requestStart(FREE_START_ID)}
+          >
+            Разовая тренировка
+          </Button>
+        )}
+        <p className="mark text-ink-muted/70">вне программы — в план не запишется</p>
+      </section>
     </div>
   )
 }

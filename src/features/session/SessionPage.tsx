@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
-import { AlertTriangle, CloudOff, Flag, RotateCw, Trash2 } from 'lucide-react'
+import { AlertTriangle, CloudOff, Flag, Plus, RotateCw, Trash2 } from 'lucide-react'
 
 import { cn } from '@/lib/cn'
 import { formatDurationHuman, formatVolume, pluralRu } from '@/lib/format'
@@ -8,8 +8,10 @@ import { useOfflineQueue } from '@/lib/offline/queue'
 import type { QueueOpKind, SetPatch } from '@/lib/offline/types'
 import type { PendingWorkoutSet, SessionExerciseView, SetDraftFilled } from '@/types/domain'
 import { Button, EmptyState, Skeleton, useToast } from '@/components/ui'
+import { ExercisePicker } from '@/features/exercises'
 
 import { ExerciseBlock } from './ExerciseBlock'
+import { addExtraExercise } from './extras'
 import { RestTimer } from './RestTimer'
 import {
   useAbandonSession,
@@ -77,6 +79,7 @@ export function SessionPage() {
 
   const [askFinish, setAskFinish] = useState(false)
   const [askAbandon, setAskAbandon] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
 
   // Возврат из фона: пока приложение было свёрнуто, очередь могла дослать подходы.
   const refresh = useRefreshSession(sessionId)
@@ -188,13 +191,24 @@ export function SessionPage() {
           {board.day?.name ?? 'Свободная тренировка'}
         </h2>
 
-        <div className="mt-2.5 flex items-end gap-3">
-          <SetTally done={progress.done} planned={progress.planned} ratio={progress.ratio} />
-          <span className="num shrink-0 text-tally leading-none text-ink">
-            {progress.done}
-            <span className="text-ink-muted">/{progress.planned}</span>
-          </span>
-        </div>
+        {progress.planned > 0 ? (
+          <div className="mt-2.5 flex items-end gap-3">
+            <SetTally done={progress.done} planned={progress.planned} ratio={progress.ratio} />
+            <span className="num shrink-0 text-tally leading-none text-ink">
+              {progress.done}
+              <span className="text-ink-muted">/{progress.planned}</span>
+            </span>
+          </div>
+        ) : (
+          // Плановых подходов нет (свободная тренировка) — ленте поверки
+          // нечего мерить, счёт идёт просто по сделанному.
+          <div className="mt-2.5 flex items-baseline gap-2">
+            <span className="num text-tally leading-none text-ink">{progress.done}</span>
+            <span className="mark text-ink-muted">
+              {pluralRu(progress.done, 'подход', 'подхода', 'подходов')}
+            </span>
+          </div>
+        )}
 
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
           {/* Показания времени идут вместе с остальными показаниями, а не в
@@ -253,26 +267,49 @@ export function SessionPage() {
       ) : null}
 
       {board.views.length === 0 ? (
-        <EmptyState
-          title="В этом дне нет упражнений"
-          hint="Добавь их в конструкторе программы, и они появятся здесь."
-          action={
-            <Button variant="outline" onClick={() => navigate('/programs')}>
-              К программам
-            </Button>
-          }
-        />
-      ) : (
-        board.views.map((view) => (
-          <ExerciseBlock
-            key={view.programItemId ?? view.exercise.id}
-            view={view}
-            historySet={board.history[view.exercise.id] ?? null}
-            onLog={handleLog}
-            onUpdateSet={handleUpdate}
-            onDeleteSet={handleDelete}
+        board.session.program_day_id === null ? (
+          // Свободная тренировка начинается с пустого листа — первое действие
+          // здесь одно: выбрать упражнение.
+          <EmptyState
+            title="Свободная тренировка"
+            hint="Выбери упражнение и записывай подходы. В программу они не попадут."
+            action={
+              <Button onClick={() => setPickerOpen(true)}>
+                <Plus size={15} aria-hidden />
+                Добавить упражнение
+              </Button>
+            }
           />
-        ))
+        ) : (
+          <EmptyState
+            title="В этом дне нет упражнений"
+            hint="Добавь их в конструкторе программы, и они появятся здесь."
+            action={
+              <Button variant="outline" onClick={() => navigate('/programs')}>
+                К программам
+              </Button>
+            }
+          />
+        )
+      ) : (
+        <>
+          {board.views.map((view) => (
+            <ExerciseBlock
+              key={view.programItemId ?? view.exercise.id}
+              view={view}
+              historySet={board.history[view.exercise.id] ?? null}
+              onLog={handleLog}
+              onUpdateSet={handleUpdate}
+              onDeleteSet={handleDelete}
+            />
+          ))}
+          {/* Внеплановое упражнение — в один тап из любой тренировки:
+              в план дня оно не записывается, только в эту сессию. */}
+          <Button variant="outline" size="sm" fullWidth onClick={() => setPickerOpen(true)}>
+            <Plus size={15} aria-hidden />
+            Добавить упражнение
+          </Button>
+        </>
       )}
 
       {/* Завершение — инлайн, без модалок: предупреждение раскрывается на месте. */}
@@ -322,6 +359,13 @@ export function SessionPage() {
           </Button>
         )}
       </div>
+
+      <ExercisePicker
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        excludeIds={board.views.map((view) => view.exercise.id)}
+        onPick={(exercise) => addExtraExercise(sessionId, exercise.id)}
+      />
     </div>
   )
 }
