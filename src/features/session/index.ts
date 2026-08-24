@@ -23,6 +23,8 @@ export {
   useSessionSets,
   useSessionBoard,
   useExerciseHistory,
+  usePreviousExerciseSets,
+  useStagnationInsights,
   useLogSet,
   useUpdateSet,
   useDeleteSet,
@@ -42,7 +44,19 @@ export type {
   UpdateSetVars,
   DeleteSetVars,
   FinishSessionVars,
+  StagnationCard,
 } from './api'
+
+// Движок прогрессии и детектор застоя (фаза 2, спека 4.1 и 4.3).
+export { progressionVerdict, progressionLine } from './progression'
+export type { ProgressionGoal, ProgressionVerdict } from './progression'
+export {
+  detectStagnation,
+  stagnationLine,
+  TREND_STALL_SESSIONS,
+  RANGE_FAIL_SESSIONS,
+} from './stagnation'
+export type { StagnationInsight, StagnationPoint, StagnationSet } from './stagnation'
 
 export {
   nextStrengthDraft,

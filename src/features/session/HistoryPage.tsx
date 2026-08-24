@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ChevronRight, FileDown, History } from 'lucide-react'
+import { ChevronRight, FileDown, History, TrendingDown } from 'lucide-react'
 
 import {
   formatCardio,
@@ -11,8 +11,9 @@ import {
 } from '@/lib/format'
 import { Button, EmptyState, Skeleton } from '@/components/ui'
 
-import { useSessionsHistory, type HistoryRow } from './api'
+import { useSessionsHistory, useStagnationInsights, type HistoryRow, type StagnationCard } from './api'
 import { HistoryExportSheet } from './HistoryExportSheet'
+import { stagnationLine } from './stagnation'
 
 /** Завершённые тренировки. Дальше — по кнопке, без бесконечной ленты. */
 export function HistoryPage() {
@@ -53,6 +54,8 @@ export function HistoryPage() {
         </Button>
       </div>
 
+      <StagnationInsights />
+
       {rows.map((row) => (
         <SessionRow
           key={row.session.id}
@@ -76,6 +79,38 @@ export function HistoryPage() {
 
       <HistoryExportSheet open={exportOpen} onClose={() => setExportOpen(false)} />
     </div>
+  )
+}
+
+/**
+ * Карточка-инсайт детектора застоя (спека 4.3): именно карточка в дневнике,
+ * а не модальное окно посреди тренировки. Система только предупреждает —
+ * что менять (вес, диапазон, само упражнение), решает пользователь.
+ * Пока инсайтов нет, секция не занимает ни пикселя.
+ */
+function StagnationInsights() {
+  const query = useStagnationInsights()
+  const cards = query.data ?? []
+  if (cards.length === 0) return null
+
+  return (
+    <section className="flex flex-col gap-2 rounded-sm border border-warn/50 bg-panel-2/60 px-3 py-2.5">
+      <h2 className="mark flex items-center gap-1.5 text-warn">
+        <TrendingDown size={14} aria-hidden />
+        похоже на застой
+      </h2>
+      <ul className="flex flex-col gap-1.5">
+        {cards.map((card: StagnationCard) => (
+          <li key={card.exerciseId} className="text-xs leading-snug">
+            <span className="font-semibold text-ink">{card.name}</span>{' '}
+            <span className="text-ink-muted">— {stagnationLine(card.insight)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs leading-snug text-ink-muted/80">
+        Стоит сменить вес, диапазон повторов или само упражнение — решать тебе.
+      </p>
+    </section>
   )
 }
 

@@ -184,6 +184,8 @@ export type SessionExerciseView = {
   targetRir: number | null
   targetDurationSec: number | null
   targetDistanceM: number | null
+  /** Шаг прибавки веса из exercises.weight_step_kg — для движка прогрессии. */
+  weightStepKg: number
   lastWeightKg: number | null
   lastReps: number | null
   lastDurationSec: number | null

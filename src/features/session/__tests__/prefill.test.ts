@@ -111,6 +111,7 @@ function view(over: Partial<SessionExerciseView> = {}): SessionExerciseView {
     targetRir: 2,
     targetDurationSec: null,
     targetDistanceM: null,
+    weightStepKg: 2.5,
     lastWeightKg: null,
     lastReps: null,
     lastDurationSec: null,

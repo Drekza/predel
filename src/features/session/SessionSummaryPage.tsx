@@ -1,34 +1,35 @@
 import { useMemo, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
-import { Check, FileText, Trash2 } from 'lucide-react'
+import { Check, FileText, TrendingUp, Trash2 } from 'lucide-react'
 
 import { cn } from '@/lib/cn'
 import {
   formatCardio,
   formatDurationMs,
+  formatNumber,
   formatSetsWord,
   formatStrengthSet,
   formatVolume,
   pluralRu,
 } from '@/lib/format'
-import type { ExerciseKind } from '@/types/domain'
+import type { ExerciseKind, SessionExerciseView } from '@/types/domain'
 import { Button, Card, CardBody, EmptyState, Skeleton, useToast } from '@/components/ui'
 
-import { useDeleteSession, useSessionBoard } from './api'
+import { useDeleteSession, usePreviousExerciseSets, useSessionBoard } from './api'
 import { buildSessionText, sessionExportFilename } from './exportText'
 import { computeBreakdown } from './prefill'
+import { progressionLine, progressionVerdict } from './progression'
 import { SessionExportSheet } from './SessionExportSheet'
 
 /**
- * Итоги тренировки.
+ * Итоги тренировки: время, подходы, тоннаж, очки — и под каждым упражнением
+ * вердикт движка прогрессии (спека 4.1): пора ли прибавлять вес, закрепиться
+ * или день просел. Вердикт — подсказка дневника, решение за пользователем,
+ * поэтому он стоит тихой строкой в карточке, а не баннером.
  *
- * Фаза 1 показывает только честный факт работы: время, подходы, тоннаж и,
- * отдельной строкой, кардио. Очков, статов и уровней здесь нет — они появятся
- * в фазе 2 вместе с триггером расчёта score (спека 2 и 3).
- *
- * TODO (фаза 2): под блоком итогов встанет разбор игрового слоя —
- * прирост статов, изменение уровня, инсайты дневника и калибровка RIR.
- * Заглушку не рисуем: пустая рамка «тут что-то будет» хуже её отсутствия.
+ * TODO (фаза 2, продолжение): прирост статов, уровень и класс появятся здесь
+ * же, когда будут вьюхи статов. Заглушку не рисуем: пустая рамка
+ * «тут что-то будет» хуже её отсутствия.
  */
 export function SessionSummaryPage() {
   const { sessionId } = useParams<{ sessionId: string }>()
@@ -46,6 +47,47 @@ export function SessionSummaryPage() {
     }
     return map
   }, [board.views])
+
+  // Прошлая сессия каждого силового упражнения — для вердиктов прогрессии.
+  const strengthIds = useMemo(
+    () =>
+      board.views.filter((view) => view.kind === 'strength').map((view) => view.exercise.id),
+    [board.views],
+  )
+  const previousQuery = usePreviousExerciseSets(strengthIds, sessionId)
+
+  const viewByExercise = useMemo(() => {
+    const map = new Map<string, SessionExerciseView>()
+    for (const view of board.views) map.set(view.exercise.id, view)
+    return map
+  }, [board.views])
+
+  // Вердикты — только у завершённой тренировки: советовать прибавку веса по
+  // брошенной на середине сессии значит советовать по половине данных.
+  const verdictFor = (exerciseId: string): string | null => {
+    if (board.session?.state !== 'finished') return null
+    const view = viewByExercise.get(exerciseId)
+    if (!view || view.kind !== 'strength') return null
+    const verdict = progressionVerdict(
+      {
+        targetSets: view.targetSets,
+        repMin: view.repMin,
+        repMax: view.repMax,
+        targetRir: view.targetRir,
+        weightStepKg: view.weightStepKg,
+      },
+      view.sets,
+      previousQuery.data?.[exerciseId] ?? null,
+    )
+    return verdict ? progressionLine(verdict) : null
+  }
+
+  // Очки сессии считает сервер: сумма по строкам надёжнее total_score,
+  // который появляется только после того, как finish_session доехал.
+  const totalScore = useMemo(() => {
+    const fromSets = board.sets.reduce((sum, set) => sum + (set.score ?? 0), 0)
+    return Math.max(fromSets, board.session?.total_score ?? 0)
+  }, [board.sets, board.session])
 
   const breakdown = useMemo(
     () =>
@@ -135,6 +177,11 @@ export function SessionSummaryPage() {
         <Metric label="время" value={formatDurationMs(totals.durationMs)} />
         <Metric label="подходы" value={String(totals.setCount)} />
         <Metric label="тоннаж" value={formatVolume(totals.volumeKg)} />
+        {/* Очки — игровой слой фазы 2. Ноль не печатаем: у кардио-прогулки
+            или старой (до триггера) тренировки он выглядел бы как упрёк. */}
+        {totalScore > 0 ? (
+          <Metric label="очки" value={formatNumber(Math.round(totalScore), 0)} />
+        ) : null}
       </div>
 
       {/* Кардио отдельной строкой: в тоннаж и в счёт подходов оно не входит. */}
@@ -188,6 +235,17 @@ export function SessionSummaryPage() {
                     </li>
                   ))}
                 </ul>
+
+                {/* Вердикт движка прогрессии — подсказка, не приказ. */}
+                {(() => {
+                  const line = verdictFor(row.exerciseId)
+                  return line ? (
+                    <p className="flex items-start gap-1.5 text-xs leading-snug text-ink-muted">
+                      <TrendingUp size={14} aria-hidden className="mt-px shrink-0 text-stamp" />
+                      <span>{line}</span>
+                    </p>
+                  ) : null
+                })()}
               </CardBody>
             </Card>
           ))

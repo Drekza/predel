@@ -55,6 +55,7 @@ import {
   mergeQueuedSets,
   type SetLike,
 } from './prefill'
+import { detectStagnation, type StagnationInsight, type StagnationPoint } from './stagnation'
 import { clearSessionExtras, useSessionExtras } from './extras'
 
 // --- Общее -----------------------------------------------------------------
@@ -354,6 +355,50 @@ export function useExerciseHistory(exerciseIds: string[], excludeSessionId?: str
 }
 
 /**
+ * Все силовые подходы ПРОШЛОЙ сессии по каждому упражнению — сырьё для
+ * движка прогрессии (спека 4.1): исходы «повторы выросли/упали» сравнивают
+ * текущую сессию с прошлой на том же весе, одного последнего подхода мало.
+ */
+export function usePreviousExerciseSets(exerciseIds: string[], excludeSessionId?: string) {
+  const ids = useMemo(() => [...new Set(exerciseIds)].sort(), [exerciseIds])
+
+  return useQuery({
+    queryKey: [...qk.exercises(), 'previous-session-sets', ids, excludeSessionId ?? ''],
+    enabled: ids.length > 0,
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<Record<string, SetLike[]>> => {
+      let request = supabase
+        .from('sets')
+        .select('exercise_id, session_id, kind, weight_kg, reps, rir, duration_sec, distance_m')
+        .in('exercise_id', ids)
+        .eq('kind', 'strength')
+        .order('logged_at', { ascending: false })
+        .limit(HISTORY_SET_LOOKUP_LIMIT)
+
+      if (excludeSessionId) request = request.neq('session_id', excludeSessionId)
+
+      const rows = (unwrap(await request) ?? []) as Array<
+        SetLike & { exercise_id: string; session_id: string }
+      >
+
+      // Строки идут от новых к старым: первая сессия каждого упражнения и есть
+      // его прошлая, всё из более ранних сессий отбрасывается.
+      const lastSession = new Map<string, string>()
+      const grouped: Record<string, SetLike[]> = {}
+      for (const row of rows) {
+        const chosen = lastSession.get(row.exercise_id)
+        if (chosen === undefined) lastSession.set(row.exercise_id, row.session_id)
+        else if (chosen !== row.session_id) continue
+        ;(grouped[row.exercise_id] ??= []).push(row)
+      }
+      // Внутри сессии — обратно в порядок логирования.
+      for (const list of Object.values(grouped)) list.reverse()
+      return grouped
+    },
+  })
+}
+
+/**
  * Упражнения по списку id — для внеплановых упражнений сессии:
  * у них нет пункта программы, и полные строки надо дотянуть отдельно.
  */
@@ -454,6 +499,7 @@ export function useSessionBoard(sessionId: string | undefined): SessionBoard {
       targetRir: item.target_rir,
       targetDurationSec: item.target_duration_sec,
       targetDistanceM: item.target_distance_m,
+      weightStepKg: item.exercise.weight_step_kg,
       lastWeightKg: item.last_weight_kg,
       lastReps: item.last_reps,
       lastDurationSec: item.last_duration_sec,
@@ -479,6 +525,7 @@ export function useSessionBoard(sessionId: string | undefined): SessionBoard {
           targetRir: null,
           targetDurationSec: null,
           targetDistanceM: null,
+          weightStepKg: exercise.weight_step_kg,
           lastWeightKg: null,
           lastReps: null,
           lastDurationSec: null,
@@ -746,6 +793,143 @@ export function useSessionsHistory() {
         rows,
         nextOffset: sessions.length < HISTORY_PAGE_SIZE ? null : offset + HISTORY_PAGE_SIZE,
       }
+    },
+  })
+}
+
+// --- Инсайты дневника: детектор застоя --------------------------------------
+
+/** Окно анализа тренда — как окно e1rm_ref в game_config. */
+const INSIGHT_WINDOW_DAYS = 90
+/** Потолки выборки: новее — важнее, старый хвост можно отрезать. */
+const INSIGHT_SESSION_LIMIT = 200
+const INSIGHT_SET_LIMIT = 1500
+
+export type StagnationCard = {
+  exerciseId: string
+  name: string
+  insight: StagnationInsight
+}
+
+/**
+ * Застой по упражнениям за последние 90 дней (спека 4.3).
+ *
+ * Берутся только завершённые сессии: активная тренировка и брошенные попытки
+ * не должны портить тренд. e1rm читается из строк sets — его посчитал триггер
+ * БД, клиент формулу не дублирует. Низ целевого диапазона берётся из активной
+ * программы: по нему проверяется критерий «дважды не выполнен диапазон».
+ */
+export function useStagnationInsights() {
+  return useQuery({
+    queryKey: [...qk.sessions(), 'stagnation-insights'],
+    staleTime: 5 * 60_000,
+    queryFn: async (): Promise<StagnationCard[]> => {
+      const fromIso = new Date(Date.now() - INSIGHT_WINDOW_DAYS * 86_400_000).toISOString()
+
+      const sessions = (unwrap(
+        await supabase
+          .from('sessions')
+          .select('id, started_at, state')
+          .eq('state', 'finished')
+          .gte('started_at', fromIso)
+          .order('started_at', { ascending: false })
+          .limit(INSIGHT_SESSION_LIMIT),
+      ) ?? []) as Array<Pick<Session, 'id' | 'started_at' | 'state'>>
+      if (sessions.length === 0) return []
+      const startedAt = new Map(sessions.map((session) => [session.id, session.started_at]))
+
+      type RawSet = SetLike & {
+        session_id: string
+        exercise_id: string
+        e1rm: number | null
+      }
+      const sets = (unwrap(
+        await supabase
+          .from('sets')
+          .select('session_id, exercise_id, kind, weight_kg, reps, rir, duration_sec, distance_m, e1rm')
+          .eq('kind', 'strength')
+          .gte('logged_at', fromIso)
+          .order('logged_at', { ascending: false })
+          .limit(INSIGHT_SET_LIMIT),
+      ) ?? []) as RawSet[]
+
+      // упражнение -> сессия -> подходы (только завершённых сессий)
+      const byExercise = new Map<string, Map<string, StagnationPoint>>()
+      for (const set of sets) {
+        const at = startedAt.get(set.session_id)
+        if (at === undefined) continue
+        let perSession = byExercise.get(set.exercise_id)
+        if (!perSession) {
+          perSession = new Map()
+          byExercise.set(set.exercise_id, perSession)
+        }
+        let point = perSession.get(set.session_id)
+        if (!point) {
+          point = { sessionId: set.session_id, startedAt: at, sets: [] }
+          perSession.set(set.session_id, point)
+        }
+        point.sets.push(set)
+      }
+      if (byExercise.size === 0) return []
+
+      // Низ диапазона — из активной программы (плоскими запросами, как всюду).
+      const repMinByExercise = new Map<string, number>()
+      const programs = (unwrap(
+        await supabase.from('programs').select('id').eq('is_active', true).limit(1),
+      ) ?? []) as Array<Pick<Program, 'id'>>
+      if (programs[0]) {
+        const days = (unwrap(
+          await supabase.from('program_days').select('id').eq('program_id', programs[0].id),
+        ) ?? []) as Array<Pick<ProgramDay, 'id'>>
+        if (days.length > 0) {
+          const items = (unwrap(
+            await supabase
+              .from('program_items')
+              .select('exercise_id, rep_min')
+              .in(
+                'program_day_id',
+                days.map((day) => day.id),
+              ),
+          ) ?? []) as Array<Pick<ProgramItem, 'exercise_id' | 'rep_min'>>
+          for (const item of items) {
+            // Упражнение может стоять в нескольких днях: берём самый строгий низ.
+            if (item.rep_min === null) continue
+            const known = repMinByExercise.get(item.exercise_id)
+            if (known === undefined || item.rep_min < known) {
+              repMinByExercise.set(item.exercise_id, item.rep_min)
+            }
+          }
+        }
+      }
+
+      const insights: Array<{ exerciseId: string; insight: StagnationInsight }> = []
+      for (const [exerciseId, perSession] of byExercise) {
+        const insight = detectStagnation(
+          [...perSession.values()],
+          repMinByExercise.get(exerciseId) ?? null,
+        )
+        if (insight) insights.push({ exerciseId, insight })
+      }
+      if (insights.length === 0) return []
+
+      const names = (unwrap(
+        await supabase
+          .from('exercises')
+          .select('id, name_ru')
+          .in(
+            'id',
+            insights.map((row) => row.exerciseId),
+          ),
+      ) ?? []) as Array<Pick<Exercise, 'id' | 'name_ru'>>
+      const nameById = new Map(names.map((exercise) => [exercise.id, exercise.name_ru]))
+
+      return insights
+        .map((row) => ({
+          exerciseId: row.exerciseId,
+          name: nameById.get(row.exerciseId) ?? 'Упражнение',
+          insight: row.insight,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'ru'))
     },
   })
 }
