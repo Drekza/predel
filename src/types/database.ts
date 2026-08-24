@@ -514,7 +514,7 @@ export type Database = {
           // кардио-отрезок
           duration_sec: number | null
           distance_m: number | null
-          // фаза 2, заполняет триггер
+          // заполняет триггер set_set_score при вставке; у кардио всегда null
           e1rm: number | null
           e1rm_ref: number | null
           ri: number | null
@@ -623,8 +623,8 @@ export type Database = {
       }
       /**
        * Закрывает сессию: state -> 'finished' | 'abandoned', finished_at = now(),
-       * пересчитывает total_volume_kg и total_cardio_sec по строкам sets
-       * и переносит память автозаполнения в program_items.
+       * пересчитывает total_score, total_volume_kg и total_cardio_sec по строкам
+       * sets и переносит память автозаполнения в program_items.
        */
       finish_session: {
         Args: {

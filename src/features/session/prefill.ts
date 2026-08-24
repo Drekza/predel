@@ -276,7 +276,8 @@ function optimisticSet(
     rir: payload.rir,
     duration_sec: payload.durationSec,
     distance_m: payload.distanceM,
-    // Игровой слой — фаза 2, здесь всегда пусто.
+    // Игровой слой считает триггер БД при вставке: оптимистичная строка
+    // его значений ещё не знает, они приедут с подтверждением сервера.
     e1rm: null,
     e1rm_ref: null,
     ri: null,
