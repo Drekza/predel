@@ -19,6 +19,7 @@ import {
   useFinishSession,
   useLogSet,
   useRefreshSession,
+  useRemoveExercise,
   useSessionBoard,
   useUpdateSet,
 } from './api'
@@ -73,6 +74,7 @@ export function SessionPage() {
   const logSet = useLogSet()
   const updateSet = useUpdateSet()
   const deleteSet = useDeleteSet()
+  const removeExercise = useRemoveExercise()
   const finishSession = useFinishSession()
   const abandonSession = useAbandonSession()
   const queue = useOfflineQueue()
@@ -121,6 +123,17 @@ export function SessionPage() {
     if (!sessionId) return
     deleteSet.mutate({ sessionId, clientId: set.client_id, setId: set.pending ? null : set.id })
     toast.show('Подход удалён')
+  }
+
+  const handleRemoveExercise = (view: SessionExerciseView) => {
+    if (!sessionId) return
+    removeExercise.mutate({
+      sessionId,
+      exerciseId: view.exercise.id,
+      programItemId: view.programItemId,
+      sets: view.sets,
+    })
+    toast.show('Упражнение убрано')
   }
 
   const doFinish = () => {
@@ -301,6 +314,7 @@ export function SessionPage() {
               onLog={handleLog}
               onUpdateSet={handleUpdate}
               onDeleteSet={handleDelete}
+              onRemove={handleRemoveExercise}
             />
           ))}
           {/* Внеплановое упражнение — в один тап из любой тренировки:

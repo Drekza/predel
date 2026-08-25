@@ -296,9 +296,9 @@ export function Showroom() {
           </div>
         </header>
 
-        <ExerciseBlock view={BENCH} onLog={noop} onUpdateSet={noop} onDeleteSet={noop} />
-        <ExerciseBlock view={ROW} onLog={noop} onUpdateSet={noop} onDeleteSet={noop} />
-        <ExerciseBlock view={TREADMILL} onLog={noop} onUpdateSet={noop} onDeleteSet={noop} />
+        <ExerciseBlock view={BENCH} onLog={noop} onUpdateSet={noop} onDeleteSet={noop} onRemove={noop} />
+        <ExerciseBlock view={ROW} onLog={noop} onUpdateSet={noop} onDeleteSet={noop} onRemove={noop} />
+        <ExerciseBlock view={TREADMILL} onLog={noop} onUpdateSet={noop} onDeleteSet={noop} onRemove={noop} />
 
         <div className="flex flex-col gap-2.5 pt-1">
           <Button size="lg" fullWidth>

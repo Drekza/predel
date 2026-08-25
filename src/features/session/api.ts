@@ -56,7 +56,13 @@ import {
   type SetLike,
 } from './prefill'
 import { detectStagnation, type StagnationInsight, type StagnationPoint } from './stagnation'
-import { clearSessionExtras, useSessionExtras } from './extras'
+import {
+  addSkippedExercise,
+  clearSessionExtras,
+  removeExtraExercise,
+  useSessionExtras,
+  useSessionSkipped,
+} from './extras'
 
 // --- Общее -----------------------------------------------------------------
 
@@ -458,19 +464,23 @@ export function useSessionBoard(sessionId: string | undefined): SessionBoard {
   // которым уже есть подходы вне плана дня — вторые переживают любой сброс
   // локального списка, потому что восстанавливаются из самих sets.
   const extras = useSessionExtras(sessionId)
+  // Убранные с этой тренировки плановые упражнения: план дня их не считает.
+  const skipped = useSessionSkipped(sessionId)
   const adhocIds = useMemo(() => {
     const planned = new Set((plan?.items ?? []).map((item) => item.exercise_id))
+    const hidden = new Set(skipped)
     const ids: string[] = []
     for (const id of extras) {
-      if (!planned.has(id) && !ids.includes(id)) ids.push(id)
+      if (!planned.has(id) && !hidden.has(id) && !ids.includes(id)) ids.push(id)
     }
     for (const set of sets) {
-      if (!planned.has(set.exercise_id) && !ids.includes(set.exercise_id)) {
+      if (!planned.has(set.exercise_id) && !hidden.has(set.exercise_id) &&
+          !ids.includes(set.exercise_id)) {
         ids.push(set.exercise_id)
       }
     }
     return ids
-  }, [plan, extras, sets])
+  }, [plan, extras, skipped, sets])
   const adhocQuery = useExercisesByIds(adhocIds)
 
   const exerciseIds = useMemo(
@@ -488,24 +498,29 @@ export function useSessionBoard(sessionId: string | undefined): SessionBoard {
       else byExercise.set(set.exercise_id, [set])
     }
 
-    const planned = plan.items.map<SessionExerciseView>((item) => ({
-      programItemId: item.id,
-      exercise: item.exercise,
-      kind: item.exercise.kind,
-      orderIndex: item.order_index,
-      targetSets: item.target_sets,
-      repMin: item.rep_min,
-      repMax: item.rep_max,
-      targetRir: item.target_rir,
-      targetDurationSec: item.target_duration_sec,
-      targetDistanceM: item.target_distance_m,
-      weightStepKg: item.exercise.weight_step_kg,
-      lastWeightKg: item.last_weight_kg,
-      lastReps: item.last_reps,
-      lastDurationSec: item.last_duration_sec,
-      lastDistanceM: item.last_distance_m,
-      sets: byExercise.get(item.exercise_id) ?? [],
-    }))
+    // Убранные упражнения выпадают из плана вместе с целями: прогресс дня
+    // и предупреждение «без единого подхода» их больше не считают.
+    const hidden = new Set(skipped)
+    const planned = plan.items
+      .filter((item) => !hidden.has(item.exercise_id))
+      .map<SessionExerciseView>((item) => ({
+        programItemId: item.id,
+        exercise: item.exercise,
+        kind: item.exercise.kind,
+        orderIndex: item.order_index,
+        targetSets: item.target_sets,
+        repMin: item.rep_min,
+        repMax: item.rep_max,
+        targetRir: item.target_rir,
+        targetDurationSec: item.target_duration_sec,
+        targetDistanceM: item.target_distance_m,
+        weightStepKg: item.exercise.weight_step_kg,
+        lastWeightKg: item.last_weight_kg,
+        lastReps: item.last_reps,
+        lastDurationSec: item.last_duration_sec,
+        lastDistanceM: item.last_distance_m,
+        sets: byExercise.get(item.exercise_id) ?? [],
+      }))
 
     // Внеплановые — после плана, в порядке добавления. Без целей: у них нет
     // пункта программы, а значит ни плановых подходов, ни памяти прошлого раза.
@@ -536,7 +551,7 @@ export function useSessionBoard(sessionId: string | undefined): SessionBoard {
     })
 
     return [...planned, ...adhoc]
-  }, [plan, sets, adhocIds, adhocQuery.data])
+  }, [plan, sets, skipped, adhocIds, adhocQuery.data])
 
   const totals = useMemo(
     () =>
@@ -669,6 +684,42 @@ export function useDeleteSet(): UseMutationResult<void, unknown, DeleteSetVars> 
         kind: 'delete_set',
         payload: { sessionId: vars.sessionId, setId: vars.setId, clientId: vars.clientId },
       })
+    },
+  })
+}
+
+export type RemoveExerciseVars = {
+  sessionId: string
+  exerciseId: string
+  /** null — внеплановое упражнение, id — пункт программы дня. */
+  programItemId: string | null
+  /** Подходы упражнения в этой сессии — уходят в очередь на удаление. */
+  sets: readonly PendingWorkoutSet[]
+}
+
+/**
+ * Убрать упражнение из идущей тренировки вместе с его подходами.
+ *
+ * Подходы удаляются через очередь, как и поодиночке. Само упражнение:
+ * плановое — помечается убранным в локальном списке сессии (программа не
+ * трогается, на следующей тренировке оно на месте), внеплановое — снимается
+ * из extras; без подходов из sets ему воскреснуть не из чего.
+ */
+export function useRemoveExercise(): UseMutationResult<void, unknown, RemoveExerciseVars> {
+  return useMutation({
+    mutationFn: async (vars: RemoveExerciseVars): Promise<void> => {
+      for (const set of vars.sets) {
+        enqueue({
+          kind: 'delete_set',
+          payload: {
+            sessionId: vars.sessionId,
+            setId: set.pending ? null : set.id,
+            clientId: set.client_id,
+          },
+        })
+      }
+      if (vars.programItemId !== null) addSkippedExercise(vars.sessionId, vars.exerciseId)
+      else removeExtraExercise(vars.sessionId, vars.exerciseId)
     },
   })
 }

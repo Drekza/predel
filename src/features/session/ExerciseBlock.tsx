@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui'
 import { cn } from '@/lib/cn'
-import { formatVolume } from '@/lib/format'
+import { formatVolume, pluralRu } from '@/lib/format'
 import { DEFAULT_WEIGHT_STEP_KG } from '@/lib/constants'
 import type { SetPatch } from '@/lib/offline/types'
 import type { PendingWorkoutSet, SessionExerciseView, SetDraft, SetDraftFilled } from '@/types/domain'
@@ -19,6 +19,8 @@ type ExerciseBlockProps = {
   onLog: (view: SessionExerciseView, draft: SetDraftFilled) => void
   onUpdateSet: (set: PendingWorkoutSet, patch: SetPatch) => void
   onDeleteSet: (set: PendingWorkoutSet) => void
+  /** Убрать упражнение из тренировки вместе с его подходами. */
+  onRemove: (view: SessionExerciseView) => void
   disabled?: boolean
 }
 
@@ -32,9 +34,13 @@ export function ExerciseBlock({
   onLog,
   onUpdateSet,
   onDeleteSet,
+  onRemove,
   disabled = false,
 }: ExerciseBlockProps) {
   const isCardio = view.kind === 'cardio'
+
+  // Подтверждение удаления упражнения — инлайновое, модалок в тренировке нет.
+  const [askRemove, setAskRemove] = useState(false)
 
   // Черновик пересобирается, когда меняется число подходов: следующий подход
   // предзаполняется предыдущим. Пока пользователь крутит степперы — не трогаем:
@@ -89,21 +95,53 @@ export function ExerciseBlock({
           <p className="mark mt-1.5 text-ink-muted">{targetLine(view)}</p>
         </div>
 
-        <div className="flex shrink-0 flex-col items-end gap-1.5">
-          {/* Счётчик поверенных подходов стоит на пластине — как отпечатанный. */}
-          <span className="plate num rounded-xs px-2 py-0.5 text-sm leading-tight">
-            {doneSets}
-            {/* «2/0» у внепланового читалось бы как перевыполненный ноль. */}
-            {view.programItemId !== null ? (
-              <span className="text-plate-muted">/{view.targetSets}</span>
+        <div className="flex shrink-0 items-start gap-1">
+          <div className="flex flex-col items-end gap-1.5">
+            {/* Счётчик поверенных подходов стоит на пластине — как отпечатанный. */}
+            <span className="plate num rounded-xs px-2 py-0.5 text-sm leading-tight">
+              {doneSets}
+              {/* «2/0» у внепланового читалось бы как перевыполненный ноль. */}
+              {view.programItemId !== null ? (
+                <span className="text-plate-muted">/{view.targetSets}</span>
+              ) : null}
+            </span>
+            {isCardio ? <span className="mark text-ink-muted">разминка</span> : null}
+            {!isCardio && volumeKg > 0 ? (
+              <span className="num text-xs text-ink-muted">{formatVolume(volumeKg)}</span>
             ) : null}
-          </span>
-          {isCardio ? <span className="mark text-ink-muted">разминка</span> : null}
-          {!isCardio && volumeKg > 0 ? (
-            <span className="num text-xs text-ink-muted">{formatVolume(volumeKg)}</span>
-          ) : null}
+          </div>
+          <button
+            type="button"
+            aria-label={`Убрать упражнение ${view.exercise.name_ru}`}
+            disabled={disabled}
+            onClick={() => setAskRemove((prev) => !prev)}
+            className="tap -mt-2.5 -mr-1.5 grid h-11 w-11 place-items-center rounded-sm text-ink-muted/70 transition-colors duration-100 ease-station hover:text-stamp"
+          >
+            <Trash2 size={15} aria-hidden />
+          </button>
         </div>
       </header>
+
+      {askRemove ? (
+        <div className="flex items-center gap-2 rounded-sm border-l-2 border-stamp bg-stamp/10 py-1.5 pr-1.5 pl-3">
+          <span className="flex-1 text-sm leading-snug text-ink">
+            {doneSets > 0
+              ? // Подходы уходят вместе с упражнением — об этом говорим прямо.
+                `Убрать вместе с ${doneSets} ${
+                  isCardio
+                    ? pluralRu(doneSets, 'отрезком', 'отрезками', 'отрезками')
+                    : pluralRu(doneSets, 'подходом', 'подходами', 'подходами')
+                }?`
+              : 'Убрать из тренировки?'}
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => setAskRemove(false)}>
+            Отмена
+          </Button>
+          <Button size="sm" variant="danger" onClick={() => onRemove(view)}>
+            Убрать
+          </Button>
+        </div>
+      ) : null}
 
       {view.sets.length > 0 ? (
         // Общий «журнал»: строки-записи без собственных корпусов. Вертикаль

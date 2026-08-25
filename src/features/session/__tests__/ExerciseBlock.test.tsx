@@ -89,6 +89,7 @@ describe('ExerciseBlock — силовое упражнение', () => {
         onLog={noop}
         onUpdateSet={noop}
         onDeleteSet={noop}
+        onRemove={noop}
       />,
     )
 
@@ -106,6 +107,7 @@ describe('ExerciseBlock — силовое упражнение', () => {
         onLog={onLog}
         onUpdateSet={noop}
         onDeleteSet={noop}
+        onRemove={noop}
       />,
     )
 
@@ -134,6 +136,7 @@ describe('ExerciseBlock — силовое упражнение', () => {
         onLog={onLog}
         onUpdateSet={noop}
         onDeleteSet={noop}
+        onRemove={noop}
       />,
     )
 
@@ -150,6 +153,7 @@ describe('ExerciseBlock — силовое упражнение', () => {
         onLog={noop}
         onUpdateSet={noop}
         onDeleteSet={noop}
+        onRemove={noop}
       />,
     )
 
@@ -170,6 +174,7 @@ describe('ExerciseBlock — силовое упражнение', () => {
         onLog={noop}
         onUpdateSet={noop}
         onDeleteSet={noop}
+        onRemove={noop}
       />,
     )
 
@@ -177,6 +182,54 @@ describe('ExerciseBlock — силовое упражнение', () => {
 
     await user.click(screen.getByRole('button', { name: 'Добавить подход' }))
     expect(screen.getByRole('button', { name: 'Записать подход' })).toBeInTheDocument()
+  })
+
+  it('упражнение убирается через инлайн-подтверждение', async () => {
+    const user = userEvent.setup()
+    const onRemove = vi.fn()
+    const withSets = view({ sets: [row(), row({ client_id: 'c2' })] })
+
+    render(
+      <ExerciseBlock
+        view={withSets}
+        onLog={noop}
+        onUpdateSet={noop}
+        onDeleteSet={noop}
+        onRemove={onRemove}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Убрать упражнение Жим лёжа' }))
+    // Подтверждение честно говорит, что подходы уйдут вместе с упражнением.
+    expect(screen.getByText('Убрать вместе с 2 подходами?')).toBeInTheDocument()
+    expect(onRemove).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Убрать' }))
+    expect(onRemove).toHaveBeenCalledTimes(1)
+    expect(onRemove).toHaveBeenCalledWith(withSets)
+  })
+
+  it('«Отмена» закрывает подтверждение, ничего не удаляя', async () => {
+    const user = userEvent.setup()
+    const onRemove = vi.fn()
+
+    render(
+      <ExerciseBlock
+        view={view()}
+        onLog={noop}
+        onUpdateSet={noop}
+        onDeleteSet={noop}
+        onRemove={onRemove}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Убрать упражнение Жим лёжа' }))
+    // Подходов нет — упоминать их нечего.
+    expect(screen.getByText('Убрать из тренировки?')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Отмена' }))
+    expect(screen.queryByText('Убрать из тренировки?')).not.toBeInTheDocument()
+    expect(onRemove).not.toHaveBeenCalled()
   })
 
   it('следующий подход предзаполняется предыдущим подходом сессии', async () => {
@@ -193,6 +246,7 @@ describe('ExerciseBlock — силовое упражнение', () => {
         onLog={onLog}
         onUpdateSet={noop}
         onDeleteSet={noop}
+        onRemove={noop}
       />,
     )
 
@@ -213,7 +267,7 @@ describe('ExerciseBlock — кардио', () => {
 
   it('просит время и дистанцию, а не вес и повторы', () => {
     render(
-      <ExerciseBlock view={cardioView} onLog={noop} onUpdateSet={noop} onDeleteSet={noop} />,
+      <ExerciseBlock view={cardioView} onLog={noop} onUpdateSet={noop} onDeleteSet={noop} onRemove={noop} />,
     )
 
     expect(screen.getByLabelText('Время отрезка: 10:00')).toBeInTheDocument()
@@ -224,14 +278,14 @@ describe('ExerciseBlock — кардио', () => {
 
   it('кнопка называется «Записать отрезок»', () => {
     render(
-      <ExerciseBlock view={cardioView} onLog={noop} onUpdateSet={noop} onDeleteSet={noop} />,
+      <ExerciseBlock view={cardioView} onLog={noop} onUpdateSet={noop} onDeleteSet={noop} onRemove={noop} />,
     )
     expect(screen.getByRole('button', { name: 'Записать отрезок' })).toBeInTheDocument()
   })
 
   it('помечен как разминка', () => {
     render(
-      <ExerciseBlock view={cardioView} onLog={noop} onUpdateSet={noop} onDeleteSet={noop} />,
+      <ExerciseBlock view={cardioView} onLog={noop} onUpdateSet={noop} onDeleteSet={noop} onRemove={noop} />,
     )
     expect(screen.getByText('разминка')).toBeInTheDocument()
   })
@@ -241,7 +295,7 @@ describe('ExerciseBlock — кардио', () => {
     const onLog = vi.fn()
 
     render(
-      <ExerciseBlock view={cardioView} onLog={onLog} onUpdateSet={noop} onDeleteSet={noop} />,
+      <ExerciseBlock view={cardioView} onLog={onLog} onUpdateSet={noop} onDeleteSet={noop} onRemove={noop} />,
     )
 
     await user.click(screen.getByRole('button', { name: 'Записать отрезок' }))

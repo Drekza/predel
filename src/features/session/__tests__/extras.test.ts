@@ -4,8 +4,10 @@ import {
   EXTRAS_STORAGE_KEY,
   __resetExtrasCache,
   addExtraExercise,
+  addSkippedExercise,
   clearSessionExtras,
   getExtraExerciseIds,
+  getSkippedExerciseIds,
   removeExtraExercise,
 } from '../extras'
 
@@ -63,5 +65,38 @@ describe('extras', () => {
     expect(getExtraExerciseIds(S1)).toEqual([])
     addExtraExercise(S1, 'a')
     expect(getExtraExerciseIds(S1)).toEqual(['a'])
+  })
+})
+
+describe('skipped (убранные плановые упражнения)', () => {
+  it('пустая сессия — пустой список', () => {
+    expect(getSkippedExerciseIds(S1)).toEqual([])
+  })
+
+  it('помечает упражнение убранным, повтор — no-op', () => {
+    addSkippedExercise(S1, 'a')
+    addSkippedExercise(S1, 'a')
+    expect(getSkippedExerciseIds(S1)).toEqual(['a'])
+  })
+
+  it('не пересекается со списком внеплановых', () => {
+    addExtraExercise(S1, 'a')
+    addSkippedExercise(S1, 'b')
+    expect(getExtraExerciseIds(S1)).toEqual(['a'])
+    expect(getSkippedExerciseIds(S1)).toEqual(['b'])
+  })
+
+  it('переживает перезагрузку (чтение из localStorage заново)', () => {
+    addSkippedExercise(S1, 'a')
+    __resetExtrasCache()
+    expect(getSkippedExerciseIds(S1)).toEqual(['a'])
+  })
+
+  it('clearSessionExtras чистит и убранные — только своей сессии', () => {
+    addSkippedExercise(S1, 'a')
+    addSkippedExercise(S2, 'b')
+    clearSessionExtras(S1)
+    expect(getSkippedExerciseIds(S1)).toEqual([])
+    expect(getSkippedExerciseIds(S2)).toEqual(['b'])
   })
 })
